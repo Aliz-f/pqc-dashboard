@@ -255,8 +255,15 @@ export function VulnerabilityRemediation({
   const currentMlKemIds = new Set(
     records.filter((record) => record.protocol === "ML-KEM").map((record) => record.id),
   );
+  const relevantConnectionCount = (component: IncidentComponent) =>
+    new Set(component.connectionIds.filter((id) => currentMlKemIds.has(id))).size;
   const isRelevantNow = (component: IncidentComponent) =>
-    scopeAvailable && component.connectionIds.some((id) => currentMlKemIds.has(id));
+    scopeAvailable && relevantConnectionCount(component) > 0;
+  const pendingVerification = components.filter(
+    (component) =>
+      isRelevantNow(component) &&
+      ["Pending", "Failed", "Insufficient evidence"].includes(component.verificationStatus),
+  );
   const selected = components.find((component) => component.id === selectedId) ?? null;
   useEffect(() => {
     if (selected && !isRelevantNow(selected)) setSelectedId(null);
@@ -366,6 +373,60 @@ export function VulnerabilityRemediation({
           scenario is modeled on this advisory; the original report did not explicitly identify this
           CVE.
         </p>
+        <div className="assessment-evidence">
+          <h3>Assessment Evidence</h3>
+          <div className="assessment-evidence-grid">
+            <div>
+              <strong>Actual frontend dependencies</strong>
+              <p>
+                Inspected{" "}
+                <a
+                  href="https://github.com/Aliz-f/pqc-dashboard/blob/c344b7b96576789727b88da25e04777a2ef40678/package.json"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  package.json
+                </a>{" "}
+                and{" "}
+                <a
+                  href="https://github.com/Aliz-f/pqc-dashboard/blob/c344b7b96576789727b88da25e04777a2ef40678/pnpm-lock.yaml"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  pnpm-lock.yaml
+                </a>
+                : no ML-KEM, Kyber or liboqs package identified. No application-level ML-KEM
+                library version established.
+              </p>
+            </div>
+            <div>
+              <strong>Synthetic library and version evidence</strong>
+              <p>
+                {components.map((component) => (
+                  <span className="assessment-evidence-line" key={component.id}>
+                    {component.id}: {component.libraryName} · {component.installedVersion} —{" "}
+                    {component.originalApplicability}
+                  </span>
+                ))}
+                These are scenario records, not inspected production dependency files.
+              </p>
+            </div>
+            <div>
+              <strong>Advisory applicability and verification</strong>
+              <p>
+                CVE-2024-36405 · selected advisory only. Current assurance: {metrics.assurance}.{" "}
+                {!scopeAvailable
+                  ? "Current connection evidence unavailable."
+                  : pendingVerification.length > 0
+                    ? pendingVerification
+                        .map((component) => `${component.id}: ${component.verificationStatus}`)
+                        .join("; ") + "."
+                    : "No pending verification recorded for the selected scope."}{" "}
+                Actual hosting, TLS providers and key-rotation requirements remain unverified.
+              </p>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section className="connection-applicability">
@@ -380,7 +441,7 @@ export function VulnerabilityRemediation({
           </div>
           <p>
             {scopeAvailable
-              ? `${metrics.relevantComponents} of ${metrics.total} historical components intersect the current ML-KEM scope · ${connectionMetrics.classical} classical connections are outside this implementation advisory.`
+              ? `${metrics.relevantComponents} of ${metrics.total} synthetic components map to ${metrics.associatedMlKem} distinct ML-KEM connections in this dataset. ${metrics.relevantMlKem - metrics.associatedMlKem} additional ML-KEM connections have no component mapping; ${connectionMetrics.classical} classical connections are outside this advisory's scope.`
               : "The selected connection data cannot support a current applicability conclusion."}
           </p>
         </div>
@@ -395,11 +456,16 @@ export function VulnerabilityRemediation({
             </div>
           </div>
         )}
+        <p className="applicability-note">
+          Counts classify distinct connections by original advisory applicability, not current
+          patch status. Unknown means evidence is missing or incomplete. Verified remediation
+          does not erase original applicability.
+        </p>
         <div className="compact-metrics">
           <article>
             <span>Affected</span>
             <strong>{scopeAvailable ? metrics.potentiallyAffectedConnections : "—"}</strong>
-            <small>Distinct relevant connections</small>
+            <small>Originally affected by this advisory</small>
           </article>
           <article>
             <span>Unaffected</span>
@@ -424,10 +490,14 @@ export function VulnerabilityRemediation({
           <div>
             <span className="eyebrow">
               {sim01RelevantNow
-                ? "SIM-01 current required remediation"
+                ? "SIM-01 · conditional workflow"
                 : "SIM-01 historical remediation"}
             </span>
-            <h2>Library update → Key rotation → Independent verification</h2>
+            <h2>Conditional Remediation Plan</h2>
+            <p className="applicability-note">
+              Library update → key rotation → independent verification, only when applicability and
+              required actions are established.
+            </p>
           </div>
           <div className="progress-summary">
             <strong>{progress}</strong>
@@ -446,14 +516,16 @@ export function VulnerabilityRemediation({
               "Library update",
               affected.patchStatus,
               affected.patchStatus === "Applied"
-                ? "liboqs 0.10.1 installed"
-                : "Target: liboqs 0.10.1",
+                ? `${affected.libraryName} ${affected.installedVersion} installed (simulated)`
+                : affected.originalApplicability === "Affected"
+                  ? `Target: ${affected.libraryName} ${affected.targetVersion}`
+                  : "Confirm applicability before selecting an update",
             ],
             ["Key rotation", affected.rotationStatus, "Tracked independently from patching"],
             [
               "Independent verification",
               affected.verificationStatus,
-              "Required before verified closure",
+              "Required for verified closure when remediation applies",
             ],
           ].map(([label, status, detail], index) => (
             <article key={label}>
@@ -462,7 +534,9 @@ export function VulnerabilityRemediation({
                 <span>{label}</span>
                 <small>{detail}</small>
               </div>
-              <Status>{sim01RelevantNow ? status : "Not applicable"}</Status>
+              <Status>
+                {!scopeAvailable ? "Not assessed" : sim01RelevantNow ? status : "Not applicable"}
+              </Status>
             </article>
           ))}
         </div>
@@ -492,7 +566,7 @@ export function VulnerabilityRemediation({
         <div className="table-toolbar">
           <div>
             <span className="eyebrow">Shared historical incident inventory</span>
-            <h2>{visible.length} of 3 synthetic components</h2>
+            <h2>{visible.length} of {components.length} synthetic components</h2>
             <p>
               Library status, applicability, and remediation derive from incident dataset v
               {INCIDENT_DATASET_VERSION}. Current relevance derives from the selected connection
@@ -532,14 +606,14 @@ export function VulnerabilityRemediation({
           <table className="incident-inventory-table">
             <thead>
               <tr>
-                <th>Component</th>
-                <th>Library / installed version</th>
-                <th>Advisory status</th>
-                <th>Patch</th>
-                <th>Key rotation</th>
-                <th>Verification</th>
-                <th>Work status</th>
-                <th>Details</th>
+                <th scope="col">Component / connections</th>
+                <th scope="col">Library / version</th>
+                <th scope="col">Advisory status</th>
+                <th scope="col">Patch</th>
+                <th scope="col">Key rotation</th>
+                <th scope="col">Verification</th>
+                <th scope="col">Work status</th>
+                <th scope="col">Details</th>
               </tr>
             </thead>
             <tbody>
@@ -552,18 +626,24 @@ export function VulnerabilityRemediation({
                       <strong>{item.id}</strong>
                       <small>{item.service}</small>
                       <small>
-                        {relevantNow ? "Relevant to selected dataset" : "Historical only"}
+                        {scopeAvailable
+                          ? `${relevantConnectionCount(item)} of ${new Set(item.connectionIds).size} linked connections in current ML-KEM scope`
+                          : "Current scope unavailable"}
+                      </small>
+                      <small className="incident-connection-ids">
+                        {item.connectionIds.join(" · ")}
                       </small>
                     </td>
                     <td>
                       <strong>{item.libraryName}</strong>
-                      <small>
-                        {item.installedVersion} · target {item.targetVersion}
-                      </small>
+                      <small>Installed: {item.installedVersion}</small>
+                      <small>Target: {item.targetVersion}</small>
                     </td>
                     <td>
                       <Status>{item.currentAssessment}</Status>
-                      <small>Original: {item.originalApplicability}</small>
+                      <small className="incident-original-applicability">
+                        Original: <Status>{item.originalApplicability}</Status>
+                      </small>
                     </td>
                     <td>
                       <Status>{item.patchStatus}</Status>
@@ -576,7 +656,7 @@ export function VulnerabilityRemediation({
                     </td>
                     <td>
                       <Status>{work.label}</Status>
-                      <small>{work.reason}</small>
+                      <small className="incident-work-reason">{work.reason}</small>
                     </td>
                     <td>
                       <button
@@ -632,7 +712,13 @@ export function VulnerabilityRemediation({
         issue, but does not prove that historical exposure did not occur. {trafficStatement}
       </p>
       <details className="panel expandable-panel">
-        <summary>Advisory Monitoring &amp; Prevention</summary>
+        <summary>
+          Advisory Monitoring &amp; Prevention
+          <span className="monitoring-summary">
+            Proposed manual monitoring · Last documented team review: 30 Nov 2026 · Owner:
+            Security Officer · Next review: 7 Dec 2026 (proposed, not scheduled)
+          </span>
+        </summary>
         <div className="expandable-content">
           <div className="monitoring-facts">
             <div>
