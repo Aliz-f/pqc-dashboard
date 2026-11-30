@@ -761,7 +761,7 @@ function TrafficExposure({ records, scenario }: { records: Connection[]; scenari
     <section className="exposure-section panel">
       <div className="sprint-section-heading">
         <div>
-          <span className="sprint-tag">Sprint 2 · MEM-36, MEM-37, MEM-38</span>
+          <span className="sprint-tag">Customer-scoped assessment</span>
           <h2>Classical Fallback Traffic Exposure</h2>
           <p>
             A static, documented estimate for customer-scoped records with available synthetic
@@ -1420,8 +1420,8 @@ function MigrationBlockers({
       />
       <div className="sprint-context-bar">
         <span>
-          <b>Sprint 2 increment</b>
-          MEM-17 · MEM-46–49
+          <b>Assessment rules</b>
+          Primary migration blocker
         </span>
         <p>
           One primary blocker per unmigrated connection prevents double-counting in category totals.
@@ -1646,7 +1646,7 @@ function FallbackExceptions({
           <div>
             <span className="eyebrow">Internal exception register</span>
             <h2>Security exposure and service continuity</h2>
-            <p>Synthetic review fields · MEM-18 · MEM-50–53</p>
+            <p>Synthetic review fields</p>
           </div>
           <button className="button button-secondary" onClick={() => onNavigate("blockers")}>
             View blockers
@@ -2034,7 +2034,7 @@ const guideSections = [
       "Migration explains the exact coverage calculation, denominator, protocol comparison, and adoption progress.",
       "Vulnerability & Remediation combines advisory applicability, library status, key rotation, verification, and limitations in one internal view.",
       "Migration Blockers and Migration Exceptions are internal planning views. Customer Report Preview opens a separate customer-safe presentation without internal navigation.",
-      "Guide, System Information, and Process & Evidence are supporting resources separated from primary product navigation.",
+      "Prototype Guide and System Information are supporting resources separated from primary product navigation.",
     ],
   },
   {
@@ -2133,7 +2133,7 @@ const guideSections = [
       "Incident alerts and downgrade investigation states are simulated. Live response actions, notifications, automatic scanning, and network-zone controls remain out of scope.",
       "The 31 December 2027 date is a proposed contract amendment, simulated exception statuses are not approvals, and 2028 replacement timing is not a claim that migration is impossible.",
       "System Information documents technical boundaries, shared interface foundations, and synthetic-data assumptions.",
-      "Process & Evidence contains fill-in templates only; it does not prove meetings, approvals, Jira maintenance, reports, or submission occurred.",
+      "Project process records and review evidence are maintained separately from this dashboard; the prototype does not establish that meetings, approvals, or submissions occurred.",
       "Implementation ownership can be divided by product view while preserving src/data.ts and shared UI conventions as common dependencies.",
     ],
   },
