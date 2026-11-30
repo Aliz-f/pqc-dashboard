@@ -65,15 +65,42 @@ describe("connection and traffic calculations", () => {
     expect(result.classicalVolume).toBe(0);
   });
 
-  it("deduplicates connection and volume records", () => {
+  it("does not silently deduplicate conflicting traffic volume records", () => {
     expect(calculateMetrics([...standardConnections, standardConnections[0]]).total).toBe(12);
     const customer = standardConnections.filter(
       (record) => record.customerScope === "The Organization",
     );
-    expect(
-      calculateTrafficMetrics(customer, [...trafficVolumeRecords, trafficVolumeRecords[0]])
-        .totalVolume,
-    ).toBe(300);
+    const result = calculateTrafficMetrics(customer, [
+      ...trafficVolumeRecords,
+      trafficVolumeRecords[0],
+    ]);
+    expect(result.complete).toBe(false);
+    expect(result.classicalShare).toBeNull();
+    expect(result.duplicateRecordKeys).toHaveLength(1);
+  });
+
+  it("withholds exposure percentages for invalid or incomplete traffic evidence", () => {
+    const customer = standardConnections.filter(
+      (record) => record.customerScope === "The Organization",
+    );
+    const negative = trafficVolumeRecords.map((record, index) =>
+      index === 0 ? { ...record, transferredVolume: -1 } : record,
+    );
+    const nonFinite = trafficVolumeRecords.map((record, index) =>
+      index === 0 ? { ...record, transferredVolume: Number.NaN } : record,
+    );
+    const wrongUnit = trafficVolumeRecords.map((record, index) =>
+      index === 0 ? { ...record, volumeUnit: "MB" } : record,
+    );
+    const missingClass = trafficVolumeRecords.filter(
+      (record) => !(record.connectionId === "CN-001" && record.dataClass === "Personal data"),
+    );
+    for (const records of [negative, nonFinite, wrongUnit, missingClass]) {
+      const result = calculateTrafficMetrics(customer, records);
+      expect(result.complete).toBe(false);
+      expect(result.classicalShare).toBeNull();
+      expect(result.byClass.every((item) => item.percentage === null)).toBe(true);
+    }
   });
 
   it("preserves the alternative migration scenario totals", () => {

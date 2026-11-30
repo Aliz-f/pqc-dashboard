@@ -475,12 +475,13 @@ function Overview({
   onNavigate: (page: Page, filter?: ProtocolFilter) => void;
 }) {
   const metrics = calculateMetrics(records);
+  const unavailable = scenario === "empty" || scenario === "stale" || scenario === "invalid";
   const incidentMetrics = calculateIncidentMetrics(
     componentsForLifecycle(incidentLifecycle),
     records,
     incidentLifecycle,
+    !unavailable,
   );
-  const unavailable = scenario === "empty" || scenario === "stale" || scenario === "invalid";
   const status = unavailable
     ? "Unknown"
     : scenario === "critical" || incidentMetrics.assurance === "Red"
@@ -782,7 +783,8 @@ function TrafficExposure({ records, scenario }: { records: Connection[]; scenari
   const classicalVolumeRows = trafficVolumeRecords.filter(
     (record) => connectionMap.get(record.connectionId)?.protocol === "Classical",
   );
-  const unavailable = scenario === "empty" || scenario === "invalid";
+  const unavailable =
+    scenario === "empty" || scenario === "stale" || scenario === "invalid" || !traffic.complete;
 
   return (
     <section className="exposure-section panel">
@@ -800,7 +802,7 @@ function TrafficExposure({ records, scenario }: { records: Connection[]; scenari
       <div className="exposure-layout">
         <article className="traffic-metric">
           <span>Classical Fallback Traffic</span>
-          <strong>{unavailable ? "Unknown" : `${traffic.classicalVolume} GB`}</strong>
+          <strong>{unavailable ? "Not available" : `${traffic.classicalVolume} GB`}</strong>
           <div className="metric-scope">
             <Icon name="database" size={15} />
             <span>
@@ -842,7 +844,11 @@ function TrafficExposure({ records, scenario }: { records: Connection[]; scenari
       {unavailable ? (
         <EmptyState
           title="Traffic volume not available"
-          description="The selected scenario does not contain valid volume inputs, so no total is presented."
+          description={
+            traffic.complete
+              ? "The selected scenario does not contain a current valid traffic assessment."
+              : "Traffic records are incomplete or invalid, so totals and percentages are withheld."
+          }
         />
       ) : (
         <div className="compact-table-wrap">
@@ -877,6 +883,16 @@ function TrafficExposure({ records, scenario }: { records: Connection[]; scenari
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+      {!traffic.complete && (
+        <div className="scope-warning">
+          <Icon name="info" size={16} />
+          <span>
+            Traffic validation is incomplete: {traffic.validationErrors.length} validation issue(s),{" "}
+            {traffic.missingClassEntries.length} missing data-class entry or entries, and{" "}
+            {traffic.missingVolumeConnections.length} connection(s) without valid traffic records.
+          </span>
         </div>
       )}
       <div className="scope-warning">
@@ -1341,7 +1357,7 @@ function Migration({
           All classical <b>0 / 12 · 0%</b>
         </span>
       </section>
-      <Milestones records={records} lifecycle={incidentLifecycle} />
+      <Milestones records={records} lifecycle={incidentLifecycle} scenario={scenario} />
     </>
   );
 }
@@ -1750,7 +1766,9 @@ function CustomerReport({
   const customerRecords = records.filter((record) => record.customerScope === "The Organization");
   const metrics = calculateCustomerMetrics(records);
   const traffic = calculateTrafficMetrics(customerRecords);
-  const unavailable = scenario === "empty" || scenario === "invalid";
+  const volumeDataComplete = traffic.complete;
+  const unavailable = scenario === "empty" || scenario === "stale" || scenario === "invalid";
+  const volumeUnavailable = unavailable || !volumeDataComplete;
   const customerClassical = customerRecords.filter((record) => record.protocol === "Classical");
 
   return (
@@ -1823,12 +1841,12 @@ function CustomerReport({
             </div>
             <span>Data volume associated with classical connections</span>
             <strong>
-              {unavailable || traffic.classicalShare === null
+              {volumeUnavailable || traffic.classicalShare === null
                 ? "Not available"
                 : `${traffic.classicalShare.toFixed(1)}%`}
             </strong>
             <p>
-              {unavailable
+              {volumeUnavailable
                 ? "Valid customer volume data is required."
                 : `${traffic.classicalVolume} GB of ${traffic.totalVolume} GB in the sample period.`}
             </p>
@@ -1861,10 +1879,14 @@ function CustomerReport({
             </div>
             <Badge tone="amber">Potential exposure · Not a detected attack</Badge>
           </div>
-          {unavailable ? (
+          {volumeUnavailable ? (
             <EmptyState
               title="Exposure calculation unavailable"
-              description="Valid customer-scoped volume records are required."
+              description={
+                volumeDataComplete
+                  ? "A current customer-scoped traffic snapshot is required."
+                  : "Customer traffic records are incomplete or invalid, so exposure percentages are withheld."
+              }
             />
           ) : (
             <div className="report-exposure-grid">
@@ -1887,7 +1909,11 @@ function CustomerReport({
                         <td>{item.total} GB</td>
                         <td>{item.potentiallyExposed} GB</td>
                         <td>
-                          <strong>{item.percentage?.toFixed(1)}%</strong>
+                          <strong>
+                            {item.percentage === null
+                              ? "Not available"
+                              : `${item.percentage.toFixed(1)}%`}
+                          </strong>
                         </td>
                       </tr>
                     ))}
@@ -1902,15 +1928,19 @@ function CustomerReport({
                         <strong>{traffic.classicalVolume} GB</strong>
                       </td>
                       <td>
-                        <strong>{traffic.classicalShare?.toFixed(1)}%</strong>
+                        <strong>
+                          {traffic.classicalShare === null
+                            ? "Not available"
+                            : `${traffic.classicalShare.toFixed(1)}%`}
+                        </strong>
                       </td>
                     </tr>
                   </tbody>
                 </table>
                 <div className="report-data-coverage">
-                  Volume coverage: supplied for all 5 eligible customer connections in this
-                  illustrative scenario. If any required customer volume is missing, the complete
-                  exposure percentage must be withheld or explicitly qualified.
+                  {volumeDataComplete
+                    ? "Volume coverage: supplied for all eligible customer connections in this illustrative scenario."
+                    : "Volume coverage is incomplete or invalid; complete exposure percentages are withheld."}
                 </div>
               </div>
               <div className="exposure-bars">

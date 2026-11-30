@@ -17,6 +17,12 @@ export type ExecutiveRisk = {
   likelihood?: RiskRating;
   consequence: string;
   action: string;
+  scope: string;
+  evidence: string;
+  owner: string;
+  mitigationOptions: string;
+  dependencies: string;
+  remediationEffort: string;
 };
 
 export type ScoredRisk = ExecutiveRisk & { score: number };
@@ -63,17 +69,43 @@ export function deriveExecutiveRisks(
         category: "Evidence quality",
         consequence: "The selected dataset cannot support a reliable risk ranking.",
         action: "Restore a current, valid assessed dataset before drawing a risk conclusion.",
+        scope: "Selected connection dataset",
+        evidence: "Unavailable, stale, or invalid input",
+        owner: "Security Officer",
+        mitigationOptions: "Restore and validate the current dataset.",
+        dependencies: "Current connection assessment",
+        remediationEffort: "Not provided",
       },
     ];
   }
 
   const components = componentsForLifecycle(lifecycle);
-  const incident = calculateIncidentMetrics(components, records, lifecycle);
+  const incident = calculateIncidentMetrics(components, records, lifecycle, true);
   const connectionMetrics = calculateMetrics(records);
   const risks: ExecutiveRisk[] = [];
 
-  if (incident.relevantMlKem > 0) {
+  const knownAffected = components.find(
+    (component) =>
+      component.id === "SIM-01" &&
+      component.connectionIds.some((id) =>
+        records.some((record) => record.id === id && record.protocol === "ML-KEM"),
+      ),
+  );
+  if (incident.relevantMlKem > 0 && knownAffected) {
     const incidentAssessed = incident.assurance !== "Not assessed";
+    const remediationComplete =
+      knownAffected.patchStatus === "Applied" &&
+      knownAffected.rotationStatus === "Completed" &&
+      knownAffected.verificationStatus === "Passed";
+    const action = remediationComplete
+      ? "Obtain SIM-02 vendor SBOM evidence, assess other unknown connections, retain SIM-01 remediation evidence, and continue advisory monitoring."
+      : knownAffected.patchStatus !== "Applied"
+        ? "Plan the required library update, confirm service continuity and prerequisites, then plan scoped key rotation and verification."
+        : knownAffected.rotationStatus !== "Completed"
+          ? "Complete required scoped key rotation and obtain independent verification; the library update is already applied."
+          : knownAffected.verificationStatus === "Failed"
+            ? "Correct the verification failure and reassess remediation evidence."
+            : "Obtain independent verification evidence; patching and key rotation are already complete.";
     risks.push({
       id: "R-01",
       title:
@@ -84,14 +116,17 @@ export function deriveExecutiveRisks(
       impact: 3,
       urgency: incident.assurance === "Red" ? 3 : incident.assurance === "Amber" ? 2 : 1,
       likelihood: incidentAssessed ? 2 : undefined,
-      consequence:
-        incident.assurance === "Green"
-          ? "Current remediation does not prove that historical exposure did not occur."
-          : "Protected traffic may require investigation; exploitation is not confirmed.",
-      action:
-        incident.assurance === "Green"
-          ? "Retain evidence and continue advisory monitoring."
-          : "Complete applicability, rotation, verification, and residual-risk review.",
+      consequence: remediationComplete
+        ? "Current remediation does not prove that historical exposure did not occur."
+        : "Protected traffic may require investigation; exploitation is not confirmed.",
+      action,
+      scope: `${incident.potentiallyAffectedConnections} known affected and ${incident.furtherAssessmentConnections} unknown relevant ML-KEM connection(s)`,
+      evidence: knownAffected.evidenceReference,
+      owner: knownAffected.owner,
+      mitigationOptions:
+        "Patch when required, rotate scoped keys, verify independently, and obtain vendor evidence.",
+      dependencies: knownAffected.dependencies,
+      remediationEffort: "Not provided",
     });
   }
 
@@ -105,6 +140,13 @@ export function deriveExecutiveRisks(
       likelihood: 2,
       consequence: "Recorded classical-associated traffic may face future decryption risk.",
       action: "Prioritize migration while preserving necessary services.",
+      scope: `${connectionMetrics.classical} classical connection(s) in the selected dataset`,
+      evidence: "Synthetic connection and customer traffic records",
+      owner: "Migration Project Manager",
+      mitigationOptions:
+        "Assess supported migration paths and retain required continuity controls.",
+      dependencies: "Legacy compatibility and service continuity assessment",
+      remediationEffort: "Not provided",
     });
   }
 
@@ -125,6 +167,12 @@ export function deriveExecutiveRisks(
       consequence:
         "The current plan may not satisfy the proposed 2027 amendment without alternatives.",
       action: "Route customer options through the CIO; do not accept commitments automatically.",
+      scope: "Customer-scoped legacy connection with expected 2028 replacement availability",
+      evidence: "Synthetic migration blocker record",
+      owner: "Migration Project Manager",
+      mitigationOptions: "Assess workarounds, alternative routing, and schedule escalation.",
+      dependencies: "Vendor certification and customer amendment decision",
+      remediationEffort: "Not provided",
     });
   }
 
@@ -141,6 +189,12 @@ export function deriveExecutiveRisks(
       likelihood: 1,
       consequence: "Monitoring or legacy services may be interrupted.",
       action: "Approve tested service windows and rollback plans.",
+      scope: "Classical fallback connections with recorded continuity impact",
+      evidence: "Synthetic fallback exception records",
+      owner: "Security Officer + Migration Project Manager",
+      mitigationOptions: "Use tested service windows, rollback plans, and staged migration.",
+      dependencies: "Operational continuity validation",
+      remediationEffort: "Not provided",
     });
   }
 
@@ -158,6 +212,15 @@ export type SecurityAlert = {
   canResolve: boolean;
   resolutionRequirement: string;
   defaultState: AlertState;
+  historical?: boolean;
+  event?: {
+    connectionId: string;
+    previousProtocol: "ML-KEM" | "Classical";
+    currentProtocol: "ML-KEM" | "Classical";
+    eventTime: string;
+    classification: "Expected" | "Unexpected";
+    reason: string;
+  };
 };
 
 export function deriveSecurityAlerts(
@@ -258,28 +321,51 @@ export function deriveSecurityAlerts(
     });
   }
 
-  alerts.push(
-    {
+  const currentById = new Map(records.map((record) => [record.id, record]));
+  const eventScopeAvailable = scopeAvailable && scenario !== "stale";
+  const cn007 = currentById.get("CN-007");
+  if (cn007 && eventScopeAvailable) {
+    alerts.push({
       id: "DWN-01",
       title: "Unexpected protocol change",
       severity: "High",
       area: "CN-007",
       reason: "Synthetic downgrade with unknown cause; suspicious, not a confirmed attack",
-      canResolve: true,
-      resolutionRequirement: "Complete the simulated investigation.",
+      canResolve: false,
+      resolutionRequirement:
+        "Unknown cause requires recorded investigation evidence; acknowledgment alone cannot resolve it.",
       defaultState: "New",
-    },
-    {
+      event: {
+        connectionId: "CN-007",
+        previousProtocol: "ML-KEM",
+        currentProtocol: cn007.protocol,
+        eventTime: "19 November 2026 · synthetic",
+        classification: "Unexpected",
+        reason: "Unknown",
+      },
+    });
+  }
+  const cn003 = currentById.get("CN-003");
+  if (cn003 && eventScopeAvailable && cn003.protocol === "Classical" && cn003.fallbackReason) {
+    alerts.push({
       id: "DWN-02",
       title: "Expected documented fallback",
       severity: "Medium",
       area: "CN-003",
       reason: "Legacy dependency is documented; not automatically malicious",
-      canResolve: true,
+      canResolve: false,
       resolutionRequirement: "Confirm the documented exception remains valid.",
       defaultState: "New",
-    },
-  );
+      event: {
+        connectionId: "CN-003",
+        previousProtocol: "Classical",
+        currentProtocol: "Classical",
+        eventTime: "14 June 2025 · synthetic snapshot",
+        classification: "Expected",
+        reason: cn003.fallbackReason,
+      },
+    });
+  }
 
   return alerts;
 }
@@ -319,35 +405,50 @@ function remediationStatus(component: IncidentComponent | undefined, field: "pat
   return "In progress" as const;
 }
 
-export function deriveMilestones(records: Connection[], lifecycle: IncidentLifecycle): Milestone[] {
+export function deriveMilestones(
+  records: Connection[],
+  lifecycle: IncidentLifecycle,
+  scenario: ScenarioId = "standard",
+): Milestone[] {
   const components = componentsForLifecycle(lifecycle);
+  const scopeAvailable = isConnectionAssessmentAvailable(scenario);
+  const relevantIds = new Set(
+    records.filter((record) => record.protocol === "ML-KEM").map((record) => record.id),
+  );
+  const relevantComponents = components.filter((component) =>
+    component.connectionIds.some((id) => relevantIds.has(id)),
+  );
+  const hasRelevantScope = scopeAvailable && relevantIds.size > 0;
   const sim01 = components.find((component) => component.id === "SIM-01");
-  const unresolved = components.filter(
+  const relevantSim01 =
+    hasRelevantScope && sim01?.connectionIds.some((id) => relevantIds.has(id)) ? sim01 : undefined;
+  const unresolved = relevantComponents.filter(
     (component) => component.originalApplicability === "Unknown",
   );
   const overallAssessmentStatus: MilestoneStatus =
-    lifecycle === "baseline"
+    !hasRelevantScope || lifecycle === "baseline"
       ? "Unknown"
       : unresolved.length > 0
         ? "Awaiting evidence"
         : "Completed";
   const knownAssessmentStatus: MilestoneStatus =
-    !sim01 || sim01.currentAssessment === "Not assessed"
+    !relevantSim01 || relevantSim01.currentAssessment === "Not assessed"
       ? "Unknown"
-      : sim01.originalApplicability === "Affected"
+      : relevantSim01.originalApplicability === "Affected"
         ? "Completed"
         : "Awaiting evidence";
   const verificationStatus: MilestoneStatus =
-    !sim01 || sim01.currentAssessment === "Not assessed"
+    !relevantSim01 || relevantSim01.currentAssessment === "Not assessed"
       ? "Unknown"
-      : sim01.verificationStatus === "Passed"
+      : relevantSim01.verificationStatus === "Passed"
         ? "Completed"
-        : sim01.verificationStatus === "Failed"
+        : relevantSim01.verificationStatus === "Failed"
           ? "Blocked"
-          : sim01.verificationStatus === "Insufficient evidence"
+          : relevantSim01.verificationStatus === "Insufficient evidence"
             ? "Awaiting evidence"
             : "In progress";
-  const remainingClassical = records.some((record) => record.protocol === "Classical");
+  const remainingClassical =
+    scopeAvailable && records.some((record) => record.protocol === "Classical");
   const replacementConflict = records.some(
     (record) =>
       record.protocol === "Classical" && record.expectedReplacementAvailability === "2028",
@@ -378,17 +479,20 @@ export function deriveMilestones(records: Connection[], lifecycle: IncidentLifec
       owner: "Migration Project Manager",
       date: "Target date not provided",
       dependency: "Approved service window",
-      status: remediationStatus(sim01, "patch"),
-      nextAction: sim01?.nextAction ?? "Confirm the affected component",
+      status: hasRelevantScope ? remediationStatus(relevantSim01, "patch") : "Not applicable",
+      nextAction: hasRelevantScope
+        ? (relevantSim01?.nextAction ?? "Confirm the affected component")
+        : "Historical remediation is outside the selected ML-KEM scope",
     },
     {
       name: "SIM-01 scoped key rotation",
       owner: "Security Officer",
       date: "Target date not provided",
       dependency: "Defined key scope",
-      status: remediationStatus(sim01, "rotation"),
-      nextAction:
-        sim01?.rotationStatus === "Completed"
+      status: hasRelevantScope ? remediationStatus(relevantSim01, "rotation") : "Not applicable",
+      nextAction: !hasRelevantScope
+        ? "Historical remediation is outside the selected ML-KEM scope"
+        : relevantSim01?.rotationStatus === "Completed"
           ? "Retain rotation evidence"
           : "Complete scoped rotation",
     },
@@ -398,8 +502,9 @@ export function deriveMilestones(records: Connection[], lifecycle: IncidentLifec
       date: "Target date not provided",
       dependency: "Patch and key-rotation evidence",
       status: verificationStatus,
-      nextAction:
-        sim01?.verificationStatus === "Passed"
+      nextAction: !hasRelevantScope
+        ? "Historical remediation is outside the selected ML-KEM scope"
+        : relevantSim01?.verificationStatus === "Passed"
           ? "Retain verification evidence"
           : sim01?.verificationStatus === "Failed"
             ? "Correct the failure and reassess"
@@ -411,7 +516,7 @@ export function deriveMilestones(records: Connection[], lifecycle: IncidentLifec
       date: "Target date not provided",
       dependency: "Vendor SBOM and installed version",
       status:
-        lifecycle === "baseline"
+        !hasRelevantScope || lifecycle === "baseline"
           ? "Unknown"
           : unresolved.some((component) => component.id === "SIM-02")
             ? "Awaiting evidence"
@@ -423,10 +528,18 @@ export function deriveMilestones(records: Connection[], lifecycle: IncidentLifec
       owner: "Migration Project Manager",
       date: "Proposed customer target: 31 Dec 2027",
       dependency: "Legacy compatibility",
-      status: remainingClassical ? "In progress" : "Completed",
-      nextAction: remainingClassical
-        ? "Plan supported migration paths"
-        : "Retain migration evidence",
+      status: !scopeAvailable
+        ? "Unknown"
+        : remainingClassical
+          ? "In progress"
+          : records.length === 0
+            ? "Unknown"
+            : "Completed",
+      nextAction: !scopeAvailable
+        ? "Restore a current valid connection assessment"
+        : remainingClassical
+          ? "Plan supported migration paths"
+          : "Retain migration evidence",
     },
     {
       name: "Certified legacy hardware replacement",

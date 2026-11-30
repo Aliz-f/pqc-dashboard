@@ -135,7 +135,7 @@ const reportedFixture: IncidentComponent[] = [
     patchStatus: "Not applicable",
     rotationStatus: "Not applicable",
     verificationStatus: "Not applicable",
-    assessmentDate: "30 November 2026 · synthetic demonstration",
+    assessmentDate: "19 November 2026 · synthetic demonstration",
     evidenceReference: "SCEN-MLKEM-2026-01 version comparison",
     owner: "Security Officer",
     dependencies: "None recorded",

@@ -28,7 +28,7 @@ export type TrafficVolumeRecord = {
   connectionId: string;
   dataClass: DataClass;
   transferredVolume: number;
-  volumeUnit: "GB";
+  volumeUnit: string;
   monitoringPeriod: string;
 };
 
@@ -320,23 +320,66 @@ export function calculateTrafficMetrics(
   volumeRecords: TrafficVolumeRecord[] = trafficVolumeRecords,
 ) {
   const connectionMap = new Map(records.map((record) => [record.id, record]));
-  const included = [
-    ...new Map(
-      volumeRecords
-        .filter((record) => connectionMap.has(record.connectionId))
-        .map((record) => [
-          `${record.connectionId}:${record.dataClass}:${record.monitoringPeriod}`,
-          record,
-        ]),
-    ).values(),
-  ];
-  const classical = included.filter(
+  const included = volumeRecords.filter((record) => connectionMap.has(record.connectionId));
+  const rowKey = (record: TrafficVolumeRecord) =>
+    `${record.connectionId}::${record.dataClass}::${record.monitoringPeriod}`;
+  const rowCounts = new Map<string, number>();
+  included.forEach((record) =>
+    rowCounts.set(rowKey(record), (rowCounts.get(rowKey(record)) ?? 0) + 1),
+  );
+  const duplicateRecordKeys = [...rowCounts.entries()]
+    .filter(([, count]) => count > 1)
+    .map(([key]) => key);
+  const validationErrors = included.flatMap((record) => {
+    const errors: string[] = [];
+    if (!Number.isFinite(record.transferredVolume) || record.transferredVolume < 0) {
+      errors.push(`${rowKey(record)} has an invalid transferred volume`);
+    }
+    if (record.volumeUnit !== "GB") errors.push(`${rowKey(record)} has an invalid volume unit`);
+    if (!record.monitoringPeriod) errors.push(`${record.connectionId} has no monitoring period`);
+    return errors;
+  });
+  duplicateRecordKeys.forEach((key) =>
+    validationErrors.push(`${key} is duplicated or conflicting`),
+  );
+  const validVolumeRows = included.filter(
+    (record) =>
+      Number.isFinite(record.transferredVolume) &&
+      record.transferredVolume >= 0 &&
+      record.volumeUnit === "GB" &&
+      Boolean(record.monitoringPeriod) &&
+      !duplicateRecordKeys.includes(rowKey(record)),
+  );
+  const foundKeys = new Set(validVolumeRows.map(rowKey));
+  const periodsByConnection = new Map<string, Set<string>>();
+  validVolumeRows.forEach((record) => {
+    const periods = periodsByConnection.get(record.connectionId) ?? new Set<string>();
+    periods.add(record.monitoringPeriod);
+    periodsByConnection.set(record.connectionId, periods);
+  });
+  const missingClassEntries = records.flatMap((record) => {
+    const periods = periodsByConnection.get(record.id) ?? new Set<string>();
+    return [...periods].flatMap((monitoringPeriod) =>
+      (["Personal data", "Operational data"] as DataClass[])
+        .filter((dataClass) => !foundKeys.has(`${record.id}::${dataClass}::${monitoringPeriod}`))
+        .map((dataClass) => ({ connectionId: record.id, dataClass, monitoringPeriod })),
+    );
+  });
+  const missingVolumeConnections = records
+    .filter((record) => !periodsByConnection.has(record.id))
+    .map((record) => record.id);
+  const complete =
+    records.length > 0 &&
+    validationErrors.length === 0 &&
+    missingClassEntries.length === 0 &&
+    missingVolumeConnections.length === 0;
+  const classical = validVolumeRows.filter(
     (record) => connectionMap.get(record.connectionId)?.protocol === "Classical",
   );
-  const totalVolume = included.reduce((sum, record) => sum + record.transferredVolume, 0);
+  const totalVolume = validVolumeRows.reduce((sum, record) => sum + record.transferredVolume, 0);
   const classicalVolume = classical.reduce((sum, record) => sum + record.transferredVolume, 0);
   const byClass = (["Personal data", "Operational data"] as DataClass[]).map((dataClass) => {
-    const classRecords = included.filter((record) => record.dataClass === dataClass);
+    const classRecords = validVolumeRows.filter((record) => record.dataClass === dataClass);
     const classClassical = classical.filter((record) => record.dataClass === dataClass);
     const total = classRecords.reduce((sum, record) => sum + record.transferredVolume, 0);
     const potentiallyExposed = classClassical.reduce(
@@ -347,14 +390,20 @@ export function calculateTrafficMetrics(
       dataClass,
       total,
       potentiallyExposed,
-      percentage: total === 0 ? null : (potentiallyExposed / total) * 100,
+      percentage: !complete || total === 0 ? null : (potentiallyExposed / total) * 100,
     };
   });
 
   return {
     totalVolume,
     classicalVolume,
-    classicalShare: totalVolume === 0 ? null : (classicalVolume / totalVolume) * 100,
+    classicalShare: !complete || totalVolume === 0 ? null : (classicalVolume / totalVolume) * 100,
+    complete,
+    validationErrors,
+    duplicateRecordKeys,
+    missingClassEntries,
+    missingVolumeConnections,
+    validRecordCount: validVolumeRows.length,
     byClass,
     knownConnectionIds: new Set(included.map((record) => record.connectionId)),
   };

@@ -28,40 +28,43 @@ import {
 import { useModalDialog } from "./useModalDialog";
 
 type Tone = "red" | "amber" | "green" | "neutral";
-const toneFor = (value: string): Tone => {
-  if (
-    ["Affected", "Vulnerable", "Critical", "Red", "Failed", "Blocked"].some((term) =>
-      value.includes(term),
-    )
-  )
-    return "red";
-  if (
-    [
-      "Unknown",
-      "Pending",
-      "Planned",
-      "Required",
-      "Amber",
-      "assessment",
-      "Actionable",
-      "addressed",
-      "Insufficient",
-      "At risk",
-      "Awaiting",
-      "In progress",
-    ].some((term) => value.includes(term))
-  )
-    return "amber";
-  if (
-    ["Unaffected", "Passed", "Completed", "Applied", "verified", "Green"].some((term) =>
-      value.includes(term),
-    )
-  )
-    return "green";
-  return "neutral";
+const statusTone: Record<string, Tone> = {
+  Affected: "red",
+  Vulnerable: "red",
+  Critical: "red",
+  Red: "red",
+  Failed: "red",
+  Blocked: "red",
+  Unknown: "amber",
+  Pending: "amber",
+  Planned: "amber",
+  Required: "amber",
+  Amber: "amber",
+  "Needs assessment": "amber",
+  "Actionable now": "amber",
+  "Insufficient evidence": "amber",
+  "At risk": "amber",
+  "Awaiting evidence": "amber",
+  "In progress": "amber",
+  Unaffected: "green",
+  Passed: "green",
+  Completed: "green",
+  Applied: "green",
+  Green: "green",
+  "Remediation verified": "green",
+  "Completed—verified": "green",
+  "Not assessed": "neutral",
+  "Not applicable": "neutral",
+  New: "neutral",
+  Acknowledged: "neutral",
+  Investigating: "neutral",
+  Resolved: "neutral",
+  High: "neutral",
+  Medium: "neutral",
 };
+export const toneForStatus = (value: string): Tone => statusTone[value] ?? "neutral";
 const Status = ({ children }: { children: string }) => (
-  <span className={`badge badge-${toneFor(children)}`}>{children}</span>
+  <span className={`badge badge-${toneForStatus(children)}`}>{children}</span>
 );
 
 export function IncidentControl({
@@ -259,12 +262,14 @@ export function VulnerabilityRemediation({
       (verification === "All" || item.verificationStatus === verification),
   );
   const affected = components.find((item) => item.id === "SIM-01")!;
+  const sim01RelevantNow = isRelevantNow(affected);
   const completedSteps =
     (affected.patchStatus === "Applied" ? 1 : 0) +
     (affected.rotationStatus === "Completed" ? 1 : 0) +
     (affected.verificationStatus === "Passed" ? 1 : 0);
-  const progress =
-    lifecycle === "baseline" || lifecycle === "incomplete"
+  const progress = !sim01RelevantNow
+    ? "Not applicable to current scope"
+    : lifecycle === "baseline" || lifecycle === "incomplete"
       ? "Not assessed"
       : `${completedSteps} of 3 required stages complete`;
   const nextLifecycle: IncidentLifecycle =
@@ -407,15 +412,21 @@ export function VulnerabilityRemediation({
       <section className="panel remediation-progress">
         <div className="panel-heading">
           <div>
-            <span className="eyebrow">SIM-01 required remediation</span>
+            <span className="eyebrow">
+              {sim01RelevantNow
+                ? "SIM-01 current required remediation"
+                : "SIM-01 historical remediation"}
+            </span>
             <h2>Library update → Key rotation → Independent verification</h2>
           </div>
           <div className="progress-summary">
             <strong>{progress}</strong>
             <span>
-              {lifecycle === "baseline" || lifecycle === "incomplete"
-                ? "Outstanding actions not assessed"
-                : `${metrics.outstandingActions} outstanding required actions`}
+              {!sim01RelevantNow
+                ? "Historical progress is retained but does not create a current selected-scope action."
+                : lifecycle === "baseline" || lifecycle === "incomplete"
+                  ? "Outstanding actions not assessed"
+                  : `${metrics.outstandingActions} outstanding required actions`}
             </span>
           </div>
         </div>
@@ -441,7 +452,7 @@ export function VulnerabilityRemediation({
                 <span>{label}</span>
                 <small>{detail}</small>
               </div>
-              <Status>{status}</Status>
+              <Status>{sim01RelevantNow ? status : "Not applicable"}</Status>
             </article>
           ))}
         </div>
@@ -744,6 +755,13 @@ export function SecurityAlerts({
                 </small>
                 <h3>{alert.title}</h3>
                 <p>{alert.reason}</p>
+                {alert.event && (
+                  <small>
+                    Event evidence: {alert.event.previousProtocol} → {alert.event.currentProtocol} ·{" "}
+                    {alert.event.eventTime} · {alert.event.classification} · cause:{" "}
+                    {alert.event.reason}
+                  </small>
+                )}
                 {!alert.canResolve && (
                   <small>Resolution blocked: {alert.resolutionRequirement}</small>
                 )}
@@ -778,11 +796,13 @@ export function SecurityAlerts({
 export function Milestones({
   records,
   lifecycle,
+  scenario,
 }: {
   records: Connection[];
   lifecycle: IncidentLifecycle;
+  scenario: ScenarioId;
 }) {
-  const items = deriveMilestones(records, lifecycle);
+  const items = deriveMilestones(records, lifecycle, scenario);
   return (
     <section className="panel milestone-panel">
       <div className="panel-heading">
@@ -877,8 +897,16 @@ export function ExecutiveIncident({
                     {risk.category} · Score {risk.score}/27 · {risk.consequence} Action:{" "}
                     {risk.action}
                   </small>
+                  <details>
+                    <summary>Risk model details</summary>
+                    <small>
+                      Scope: {risk.scope} · Evidence: {risk.evidence} · Owner: {risk.owner} ·
+                      Mitigation: {risk.mitigationOptions} · Dependencies: {risk.dependencies} ·
+                      Effort: {risk.remediationEffort}
+                    </small>
+                  </details>
                 </span>
-                <Status>{risk.score >= 18 ? "Critical" : "High"}</Status>
+                <Status>{`Score ${risk.score}/27`}</Status>
               </div>
             ))}
           </div>

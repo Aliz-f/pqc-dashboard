@@ -13,6 +13,14 @@ import { componentsForLifecycle, workClassification } from "./incident";
 
 describe("executive risk ranking", () => {
   it("multiplies risk inputs and applies deterministic tie-breaking", () => {
+    const details = {
+      scope: "test scope",
+      evidence: "test evidence",
+      owner: "test owner",
+      mitigationOptions: "test mitigation",
+      dependencies: "test dependency",
+      remediationEffort: "Not provided",
+    };
     const risks: ExecutiveRisk[] = [
       {
         id: "R-03",
@@ -23,6 +31,7 @@ describe("executive risk ranking", () => {
         likelihood: 2,
         consequence: "",
         action: "",
+        ...details,
       },
       {
         id: "R-02",
@@ -33,6 +42,7 @@ describe("executive risk ranking", () => {
         likelihood: 2,
         consequence: "",
         action: "",
+        ...details,
       },
       {
         id: "R-01",
@@ -43,6 +53,7 @@ describe("executive risk ranking", () => {
         likelihood: 2,
         consequence: "",
         action: "",
+        ...details,
       },
     ];
     expect(scoreRisk(risks[0])).toBe(12);
@@ -115,5 +126,41 @@ describe("milestones, alerts, and work classification", () => {
     expect(reported.canResolve).toBe(false);
     expect(verified.canResolve).toBe(true);
     expect(verified.defaultState).toBe("Resolved");
+  });
+
+  it("shows downgrade alerts only when their current connection record is in scope", () => {
+    const alerts = deriveSecurityAlerts(recordsForScenario("all-mlkem"), "reported", "all-mlkem");
+    expect(alerts.map((alert) => alert.id)).toContain("DWN-01");
+    expect(alerts.map((alert) => alert.id)).not.toContain("DWN-02");
+    const stale = deriveSecurityAlerts(standardConnections, "reported", "stale");
+    expect(stale.map((alert) => alert.id)).not.toContain("DWN-01");
+  });
+
+  it("marks milestones unavailable or not applicable outside the current scope", () => {
+    const empty = deriveMilestones([], "verified", "empty");
+    expect(empty.find((item) => item.name === "Remaining PQC migration")?.status).toBe("Unknown");
+    expect(empty.find((item) => item.name === "SIM-01 library update")?.status).toBe(
+      "Not applicable",
+    );
+  });
+
+  it("derives alerts and milestones across every supported scenario and lifecycle", () => {
+    const scenarios = [
+      "standard",
+      "empty",
+      "all-mlkem",
+      "all-classical",
+      "stale",
+      "invalid",
+      "critical",
+    ] as const;
+    const lifecycles = ["baseline", "reported", "partial", "verified", "incomplete"] as const;
+    for (const scenario of scenarios) {
+      for (const lifecycle of lifecycles) {
+        const records = recordsForScenario(scenario);
+        expect(() => deriveSecurityAlerts(records, lifecycle, scenario)).not.toThrow();
+        expect(deriveMilestones(records, lifecycle, scenario)).toHaveLength(8);
+      }
+    }
   });
 });
