@@ -685,28 +685,6 @@ export function VulnerabilityRemediation({
         )}
       </section>
 
-      <section className="s3-two-column capability-grid">
-        <article className="panel s3-panel">
-          <span className="eyebrow">What the dashboard can show</span>
-          <h2>Documented inventory and progress</h2>
-          <ul className="plain-list">
-            <li>Recorded libraries, versions, and advisory applicability</li>
-            <li>Affected, unaffected, and unknown associated connections</li>
-            <li>Independent patch, key rotation, and verification states</li>
-            <li>Evidence, missing information, blockers, and next actions</li>
-          </ul>
-        </article>
-        <article className="panel s3-panel">
-          <span className="eyebrow">What the dashboard cannot confirm</span>
-          <h2>No live exploitation evidence</h2>
-          <ul className="plain-list">
-            <li>Timing measurements, successful exploitation, or secret-key theft</li>
-            <li>Historical interception or traffic decryption</li>
-            <li>Live attack detection or absence of other vulnerabilities</li>
-            <li>Implementation-related exposed traffic volume: Unknown</li>
-          </ul>
-        </article>
-      </section>
       <p className="residual-risk-statement">
         Updating the vulnerable library and rotating potentially exposed keys addresses the known
         issue, but does not prove that historical exposure did not occur. {trafficStatement}
