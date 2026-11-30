@@ -26,18 +26,7 @@ import {
   type IncidentLifecycle,
 } from "./incident";
 import { useModalDialog } from "./useModalDialog";
-
-type Page =
-  | "overview"
-  | "connections"
-  | "vulnerability"
-  | "migration"
-  | "blockers"
-  | "exceptions"
-  | "customer-report"
-  | "alerts"
-  | "guide"
-  | "system";
+import { PAGE_TITLES, type Page } from "./pageTitles";
 type ProtocolFilter = "All" | Protocol;
 
 function Icon({
@@ -234,42 +223,36 @@ function Sidebar({
 }) {
   const navItems: {
     id: Page;
-    label: string;
     caption: string;
     icon: "overview" | "connections" | "migration" | "shield";
   }[] = [
     {
       id: "overview",
-      label: "Executive Overview",
       caption: "Status, decisions & risk",
       icon: "overview",
     },
     {
       id: "connections",
-      label: "Connections",
       caption: "Security view",
       icon: "connections",
     },
     {
       id: "vulnerability",
-      label: "Vulnerability & Remediation",
       caption: "Applicability and progress",
       icon: "shield",
     },
-    { id: "migration", label: "Migration", caption: "Coverage view", icon: "migration" },
+    { id: "migration", caption: "ML-KEM adoption", icon: "migration" },
     {
       id: "blockers",
-      label: "Migration Blockers",
       caption: "Migration dependencies",
       icon: "migration",
     },
     {
       id: "exceptions",
-      label: "Migration Exceptions",
       caption: "Continuity trade-offs",
       icon: "shield",
     },
-    { id: "alerts", label: "Security Alerts", caption: "Warnings & investigation", icon: "shield" },
+    { id: "alerts", caption: "Warnings & investigation", icon: "shield" },
   ];
 
   return (
@@ -301,7 +284,7 @@ function Sidebar({
             >
               <Icon name={item.icon} size={19} />
               <span>
-                <strong>{item.label}</strong>
+                <strong>{PAGE_TITLES[item.id]}</strong>
                 <small>{item.caption}</small>
               </span>
             </button>
@@ -316,7 +299,7 @@ function Sidebar({
           >
             <Icon name="file" size={19} />
             <span>
-              <strong>Customer report preview</strong>
+              <strong>{PAGE_TITLES["customer-report"]}</strong>
               <small>Customer-safe presentation</small>
             </span>
           </button>
@@ -337,7 +320,7 @@ function Sidebar({
               onClose();
             }}
           >
-            Prototype guide
+            {PAGE_TITLES.guide}
           </button>
           <button
             onClick={() => {
@@ -345,7 +328,7 @@ function Sidebar({
               onClose();
             }}
           >
-            System information
+            {PAGE_TITLES.system}
           </button>
         </div>
         <div className="sidebar-footer">
@@ -375,18 +358,6 @@ function Header({
   setIncidentLifecycle: (scenario: IncidentLifecycle) => void;
   onMenu: () => void;
 }) {
-  const names: Record<Page, string> = {
-    overview: "Executive overview",
-    connections: "Connection security",
-    vulnerability: "Vulnerability & remediation",
-    migration: "Migration coverage",
-    blockers: "Migration blockers",
-    exceptions: "Classical fallback exceptions",
-    "customer-report": "Customer report preview",
-    alerts: "Security alerts",
-    guide: "Prototype guide",
-    system: "System information",
-  };
   return (
     <header className="topbar">
       <button className="menu-button" onClick={onMenu} aria-label="Open navigation">
@@ -394,7 +365,7 @@ function Header({
       </button>
       <div className="header-section">
         <span>PQC Security Monitoring Dashboard</span>
-        <strong>{names[page]}</strong>
+        <strong>{PAGE_TITLES[page]}</strong>
       </div>
       <div className="topbar-meta">
         <div className={`snapshot ${scenario === "stale" ? "stale" : ""}`}>
@@ -502,7 +473,7 @@ function Overview({
     <>
       <PageIntro
         eyebrow="Executive transition summary"
-        title="PQC Migration Overview"
+        title={PAGE_TITLES.overview}
         description="A concise view of migration progress, residual exposure, and where management attention may be needed."
       />
       <section className="customer-request-banner">
@@ -520,7 +491,7 @@ function Overview({
           reporting. This request is not an accepted contractual commitment.
         </p>
         <button className="button button-primary" onClick={() => onNavigate("customer-report")}>
-          Open customer report preview <Icon name="arrow" size={16} />
+          Open {PAGE_TITLES["customer-report"]} <Icon name="arrow" size={16} />
         </button>
       </section>
       <section className={`status-hero status-${status.toLowerCase()}`}>
@@ -958,7 +929,7 @@ function Connections({
     <>
       <PageIntro
         eyebrow="Security assessment workspace"
-        title="Connection Security"
+        title={PAGE_TITLES.connections}
         description="Inspect classical fallback across assessed synthetic connections."
       />
       <div className="notice notice-amber">
@@ -1204,7 +1175,7 @@ function Migration({
     <>
       <PageIntro
         eyebrow="Migration management workspace"
-        title="ML-KEM Migration Coverage"
+        title={PAGE_TITLES.migration}
         description="Track adoption across the assessed population without confusing migration progress with complete security readiness."
       />
       {(scenario === "empty" || scenario === "stale" || invalid) && (
@@ -1444,7 +1415,7 @@ function MigrationBlockers({
     <>
       <PageIntro
         eyebrow="Migration management workspace · Sprint 2"
-        title="Migration Blockers"
+        title={PAGE_TITLES.blockers}
         description="Understand why assessed connections remain on classical key establishment without mixing customer and internal-only scopes."
       />
       <div className="sprint-context-bar">
@@ -1633,7 +1604,7 @@ function FallbackExceptions({
     <>
       <PageIntro
         eyebrow="Migration management workspace · Sprint 2"
-        title="Classical Fallback Exceptions"
+        title={PAGE_TITLES.exceptions}
         description="Review operational dependency and potential HNDL exposure together. Simulated acceptance never removes residual security exposure."
       />
       <div className="notice notice-amber exception-principle">
@@ -1788,9 +1759,9 @@ function CustomerReport({
           <Icon name="arrow" size={16} /> Back to internal dashboard
         </button>
         <div>
-          <strong>Draft customer report — requires CIO review</strong>
+          <strong>{PAGE_TITLES["customer-report"]}</strong>
           <span>
-            Internal preview within the full dashboard bundle · not approved or externally delivered
+            Draft customer report — requires CIO review · internal preview only
           </span>
         </div>
         <Badge tone="blue">Draft · CIO review required</Badge>
@@ -1799,7 +1770,7 @@ function CustomerReport({
         <section className="report-header">
           <div>
             <span className="report-kicker">Sample report · 14 June 2025</span>
-            <h1>Customer PQC Readiness Report</h1>
+            <h1>{PAGE_TITLES["customer-report"]}</h1>
             <p>
               Prepared for <strong>The Organization</strong>
             </p>
@@ -2184,7 +2155,7 @@ function PrototypeGuide() {
     <>
       <PageIntro
         eyebrow="Prototype documentation"
-        title="Prototype Guide"
+        title={PAGE_TITLES.guide}
         description="A reference for understanding and demonstrating Dashboard V3 while preserving the Sprint 1 and Sprint 2 foundations."
       />
       <section className="guide-hero">
@@ -2282,7 +2253,7 @@ function DesignSystem() {
     <>
       <PageIntro
         eyebrow="Internal technical reference"
-        title="System Information"
+        title={PAGE_TITLES.system}
         description="Application boundaries, shared interface foundations, synthetic-data assumptions, and operating limitations."
       />
       <section className="system-grid">

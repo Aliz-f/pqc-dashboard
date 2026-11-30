@@ -26,6 +26,7 @@ import {
   type IncidentLifecycle,
 } from "./incident";
 import { useModalDialog } from "./useModalDialog";
+import { PAGE_TITLES } from "./pageTitles";
 
 type Tone = "red" | "amber" | "green" | "neutral";
 const statusTone: Record<string, Tone> = {
@@ -306,7 +307,7 @@ export function VulnerabilityRemediation({
       <div className="page-intro">
         <div>
           <span className="eyebrow">Internal security workspace</span>
-          <h1>Vulnerability &amp; Remediation</h1>
+          <h1>{PAGE_TITLES.vulnerability}</h1>
           <p>
             What has been done about the reported implementation vulnerability, and what the
             available evidence can establish.
@@ -720,7 +721,7 @@ export function SecurityAlerts({
       <div className="page-intro">
         <div>
           <span className="eyebrow">Internal simulated monitoring</span>
-          <h1>Security Alerts</h1>
+          <h1>{PAGE_TITLES.alerts}</h1>
           <p>
             Review incident warnings and secondary protocol-change signals. These alerts do not
             control connections or send notifications.
