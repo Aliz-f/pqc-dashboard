@@ -242,7 +242,7 @@ export const scenarios: {
     id: "standard",
     name: "Standard dataset",
     shortName: "Standard",
-    description: "8 ML-KEM, 4 classical — current Sprint 1 baseline",
+    description: "8 ML-KEM, 4 classical — standard connection baseline",
   },
   {
     id: "empty",

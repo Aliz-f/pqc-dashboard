@@ -265,7 +265,7 @@ function Sidebar({
           </div>
           <div>
             <strong>PQC Monitor</strong>
-            <span>Sprint 3 · Version 3</span>
+            <span>Version 3</span>
           </div>
           <button className="mobile-close" onClick={onClose} aria-label="Close navigation">
             <Icon name="close" />
@@ -478,7 +478,7 @@ function Overview({
       />
       <section className="customer-request-banner">
         <div className="request-label">
-          <span>Sprint 2 customer request</span>
+          <span>Customer migration request</span>
           <Badge tone="amber">Contract amendment pending</Badge>
         </div>
         <div className="request-deadline">
@@ -1414,7 +1414,7 @@ function MigrationBlockers({
   return (
     <>
       <PageIntro
-        eyebrow="Migration management workspace · Sprint 2"
+        eyebrow="Migration management workspace"
         title={PAGE_TITLES.blockers}
         description="Understand why assessed connections remain on classical key establishment without mixing customer and internal-only scopes."
       />
@@ -1603,7 +1603,7 @@ function FallbackExceptions({
   return (
     <>
       <PageIntro
-        eyebrow="Migration management workspace · Sprint 2"
+        eyebrow="Migration management workspace"
         title={PAGE_TITLES.exceptions}
         description="Review operational dependency and potential HNDL exposure together. Simulated acceptance never removes residual security exposure."
       />
@@ -2018,7 +2018,7 @@ const guideSections = [
     title: "Purpose and product boundaries",
     summary: "What this prototype represents—and what it deliberately does not claim.",
     points: [
-      "Dashboard V3 integrates the Sprint 1 and Sprint 2 migration foundations with a synthetic Sprint 3 vulnerability and remediation scenario.",
+      "Dashboard V3 integrates migration monitoring and planning with a synthetic vulnerability and remediation scenario.",
       "All records are fictional, locally stored, and shared across every product view.",
       "The interface does not monitor live traffic, detect attacks, control devices, or perform cryptographic assessment.",
       "No backend, external API, authentication service, or operational network connection is used.",
@@ -2072,7 +2072,7 @@ const guideSections = [
       "Search matches the supplied connection ID. A nonexistent ID produces a no-results state with a clear reset action.",
       "Selecting a row opens a detail panel containing only fields present in the synthetic record.",
       "Potential HNDL exposure appears only on classical fallback rows. It is not evidence of harvesting, unencrypted traffic, or malicious downgrade.",
-      "The Sprint 2 traffic metric is a 60 GB customer subtotal. Internal-only classical volume is unknown, so no company-wide volume total is claimed.",
+      "The standard traffic metric is a 60 GB customer subtotal. Internal-only classical volume is unknown, so no company-wide volume total is claimed.",
     ],
   },
   {
@@ -2156,7 +2156,7 @@ function PrototypeGuide() {
       <PageIntro
         eyebrow="Prototype documentation"
         title={PAGE_TITLES.guide}
-        description="A reference for understanding and demonstrating Dashboard V3 while preserving the Sprint 1 and Sprint 2 foundations."
+        description="A reference for understanding and demonstrating the dashboard's migration, security assessment, and remediation features."
       />
       <section className="guide-hero">
         <div>

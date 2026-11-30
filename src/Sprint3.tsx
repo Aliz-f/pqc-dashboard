@@ -1119,7 +1119,7 @@ export function ExecutiveIncident({
 export function Sprint3GuideAddendum() {
   return (
     <section className="panel s3-panel sprint3-addendum">
-      <span className="eyebrow">Sprint 3 addendum</span>
+      <span className="eyebrow">Incident assessment and remediation</span>
       <h2>Incident interpretation and confidentiality</h2>
       <div className="guide-addendum-grid">
         <div>
