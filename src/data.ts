@@ -254,7 +254,7 @@ export const scenarios: {
     id: "all-mlkem",
     name: "All ML-KEM",
     shortName: "100% ML-KEM",
-    description: "Illustrative Green state with all 12 connections migrated",
+    description: "All 12 connections migrated; incident assurance is assessed separately",
   },
   {
     id: "all-classical",
@@ -294,10 +294,11 @@ export function recordsForScenario(scenario: ScenarioId): Connection[] {
 }
 
 export function calculateMetrics(records: Connection[]) {
-  const total = records.length;
-  const mlkem = records.filter((record) => record.protocol === "ML-KEM").length;
-  const classical = records.filter((record) => record.protocol === "Classical").length;
-  const activeClassical = records.filter(
+  const uniqueRecords = [...new Map(records.map((record) => [record.id, record])).values()];
+  const total = uniqueRecords.length;
+  const mlkem = uniqueRecords.filter((record) => record.protocol === "ML-KEM").length;
+  const classical = uniqueRecords.filter((record) => record.protocol === "Classical").length;
+  const activeClassical = uniqueRecords.filter(
     (record) => record.protocol === "Classical" && record.status === "Active",
   ).length;
 
@@ -319,7 +320,16 @@ export function calculateTrafficMetrics(
   volumeRecords: TrafficVolumeRecord[] = trafficVolumeRecords,
 ) {
   const connectionMap = new Map(records.map((record) => [record.id, record]));
-  const included = volumeRecords.filter((record) => connectionMap.has(record.connectionId));
+  const included = [
+    ...new Map(
+      volumeRecords
+        .filter((record) => connectionMap.has(record.connectionId))
+        .map((record) => [
+          `${record.connectionId}:${record.dataClass}:${record.monitoringPeriod}`,
+          record,
+        ]),
+    ).values(),
+  ];
   const classical = included.filter(
     (record) => connectionMap.get(record.connectionId)?.protocol === "Classical",
   );

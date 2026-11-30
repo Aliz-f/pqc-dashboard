@@ -11,14 +11,31 @@ import {
   type Protocol,
   type ScenarioId,
 } from "./data";
+import {
+  ExecutiveIncident,
+  IncidentControl,
+  Milestones,
+  SecurityAlerts,
+  Sprint3GuideAddendum,
+  VulnerabilityRemediation,
+} from "./Sprint3";
+import {
+  INCIDENT_DATASET_VERSION,
+  calculateIncidentMetrics,
+  componentsForLifecycle,
+  type IncidentLifecycle,
+} from "./incident";
+import { useModalDialog } from "./useModalDialog";
 
 type Page =
   | "overview"
   | "connections"
+  | "vulnerability"
   | "migration"
   | "blockers"
   | "exceptions"
   | "customer-report"
+  | "alerts"
   | "guide"
   | "system";
 type ProtocolFilter = "All" | Protocol;
@@ -221,21 +238,38 @@ function Sidebar({
     caption: string;
     icon: "overview" | "connections" | "migration" | "shield";
   }[] = [
-    { id: "overview", label: "Overview", caption: "Executive view", icon: "overview" },
+    {
+      id: "overview",
+      label: "Executive Overview",
+      caption: "Status, decisions & risk",
+      icon: "overview",
+    },
     {
       id: "connections",
       label: "Connections",
       caption: "Security view",
       icon: "connections",
     },
+    {
+      id: "vulnerability",
+      label: "Vulnerability & Remediation",
+      caption: "Applicability and progress",
+      icon: "shield",
+    },
     { id: "migration", label: "Migration", caption: "Coverage view", icon: "migration" },
-    { id: "blockers", label: "Blockers", caption: "Migration dependencies", icon: "migration" },
+    {
+      id: "blockers",
+      label: "Migration Blockers",
+      caption: "Migration dependencies",
+      icon: "migration",
+    },
     {
       id: "exceptions",
-      label: "Fallback exceptions",
+      label: "Migration Exceptions",
       caption: "Continuity trade-offs",
       icon: "shield",
     },
+    { id: "alerts", label: "Security Alerts", caption: "Warnings & investigation", icon: "shield" },
   ];
 
   return (
@@ -248,7 +282,7 @@ function Sidebar({
           </div>
           <div>
             <strong>PQC Monitor</strong>
-            <span>Sprint 2 prototype</span>
+            <span>Sprint 3 · Version 3</span>
           </div>
           <button className="mobile-close" onClick={onClose} aria-label="Close navigation">
             <Icon name="close" />
@@ -311,7 +345,7 @@ function Sidebar({
               onClose();
             }}
           >
-            Design system
+            System information
           </button>
         </div>
         <div className="sidebar-footer">
@@ -330,22 +364,28 @@ function Header({
   page,
   scenario,
   setScenario,
+  incidentLifecycle,
+  setIncidentLifecycle,
   onMenu,
 }: {
   page: Page;
   scenario: ScenarioId;
   setScenario: (scenario: ScenarioId) => void;
+  incidentLifecycle: IncidentLifecycle;
+  setIncidentLifecycle: (scenario: IncidentLifecycle) => void;
   onMenu: () => void;
 }) {
   const names: Record<Page, string> = {
     overview: "Executive overview",
     connections: "Connection security",
+    vulnerability: "Vulnerability & remediation",
     migration: "Migration coverage",
     blockers: "Migration blockers",
     exceptions: "Classical fallback exceptions",
     "customer-report": "Customer report preview",
+    alerts: "Security alerts",
     guide: "Prototype guide",
-    system: "Design system",
+    system: "System information",
   };
   return (
     <header className="topbar">
@@ -365,12 +405,13 @@ function Header({
               <Icon name="clock" size={12} />
               {scenario === "stale"
                 ? "Sampled 14 days ago · Stale"
-                : "Sampled 14 Jun 2025 · 09:30 UTC"}
+                : "Connection snapshot · 14 Jun 2025 · 09:30 UTC"}
             </span>
           </div>
           <Tooltip label="This prototype does not monitor live network traffic." />
         </div>
         <ScenarioControl value={scenario} onChange={setScenario} />
+        <IncidentControl value={incidentLifecycle} onChange={setIncidentLifecycle} />
       </div>
     </header>
   );
@@ -425,19 +466,28 @@ function UnavailableNotice({ reason }: { reason: "empty" | "stale" | "invalid" }
 function Overview({
   records,
   scenario,
+  incidentLifecycle,
   onNavigate,
 }: {
   records: Connection[];
   scenario: ScenarioId;
+  incidentLifecycle: IncidentLifecycle;
   onNavigate: (page: Page, filter?: ProtocolFilter) => void;
 }) {
   const metrics = calculateMetrics(records);
+  const incidentMetrics = calculateIncidentMetrics(
+    componentsForLifecycle(incidentLifecycle),
+    records,
+    incidentLifecycle,
+  );
   const unavailable = scenario === "empty" || scenario === "stale" || scenario === "invalid";
   const status = unavailable
     ? "Unknown"
-    : scenario === "critical"
+    : scenario === "critical" || incidentMetrics.assurance === "Red"
       ? "Red"
-      : metrics.classical > 0
+      : metrics.classical > 0 ||
+          incidentMetrics.assurance === "Amber" ||
+          incidentMetrics.assurance === "Not assessed"
         ? "Amber"
         : "Green";
   const statusCopy = {
@@ -490,7 +540,9 @@ function Overview({
                   : "The supplied assessment failed validation, so no executive conclusion is shown."
               : scenario === "critical"
                 ? "A scenario-defined critical concern requires escalation; 4 connections also continue to rely on classical fallback."
-                : `${metrics.mlkem} of ${metrics.total} assessed connections use ML-KEM, while ${metrics.classical} still rely on classical fallback.`}
+                : incidentMetrics.assurance === "Red"
+                  ? `Incident assurance is Red because known affected remediation is incomplete. Adoption remains ${metrics.coverage?.toFixed(1)}% and must not be interpreted as security assurance.`
+                  : `${metrics.mlkem} of ${metrics.total} assessed connections use ML-KEM, while ${metrics.classical} still rely on classical fallback. Incident assurance is ${incidentMetrics.assurance}.`}
           </p>
           <div className="hero-actions">
             <button
@@ -635,6 +687,12 @@ function Overview({
           </div>
         </aside>
       </section>
+      <ExecutiveIncident
+        records={records}
+        scenario={scenario}
+        lifecycle={incidentLifecycle}
+        onNavigate={(target) => onNavigate(target)}
+      />
     </>
   );
 }
@@ -648,19 +706,29 @@ function ProtocolBadge({ protocol }: { protocol: Protocol }) {
 }
 
 function ConnectionDetail({ record, onClose }: { record: Connection; onClose: () => void }) {
+  const { dialogRef, initialFocusRef } = useModalDialog(onClose);
   return (
     <div className="drawer-scrim" onClick={onClose}>
       <aside
+        ref={dialogRef}
         className="detail-drawer"
         onClick={(event) => event.stopPropagation()}
-        aria-label="Connection details"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="connection-detail-title"
+        tabIndex={-1}
       >
         <div className="drawer-header">
           <div>
             <span className="eyebrow">Assessed record</span>
-            <h2>{record.id}</h2>
+            <h2 id="connection-detail-title">{record.id}</h2>
           </div>
-          <button className="icon-button" onClick={onClose} aria-label="Close detail panel">
+          <button
+            ref={initialFocusRef}
+            className="icon-button"
+            onClick={onClose}
+            aria-label="Close detail panel"
+          >
             <Icon name="close" />
           </button>
         </div>
@@ -836,7 +904,8 @@ function Connections({
 }) {
   const [filter, setFilter] = useState<ProtocolFilter>(initialFilter ?? "All");
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<Connection | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = records.find((record) => record.id === selectedId) ?? null;
   const metrics = calculateMetrics(records);
 
   useEffect(() => {
@@ -986,7 +1055,7 @@ function Connections({
               </thead>
               <tbody>
                 {visible.map((record) => (
-                  <tr key={record.id} onClick={() => setSelected(record)}>
+                  <tr key={record.id} onClick={() => setSelectedId(record.id)}>
                     <td>
                       <strong>{record.id}</strong>
                       <small>Synthetic connection</small>
@@ -1059,7 +1128,7 @@ function Connections({
           <span>Malicious downgrade</span>
         </div>
       </section>
-      {selected && <ConnectionDetail record={selected} onClose={() => setSelected(null)} />}
+      {selected && <ConnectionDetail record={selected} onClose={() => setSelectedId(null)} />}
     </>
   );
 }
@@ -1092,10 +1161,12 @@ function EmptyState({
 function Migration({
   records,
   scenario,
+  incidentLifecycle,
   onNavigate,
 }: {
   records: Connection[];
   scenario: ScenarioId;
+  incidentLifecycle: IncidentLifecycle;
   onNavigate: (page: Page, filter?: ProtocolFilter) => void;
 }) {
   const metrics = calculateMetrics(records);
@@ -1270,6 +1341,7 @@ function Migration({
           All classical <b>0 / 12 · 0%</b>
         </span>
       </section>
+      <Milestones records={records} lifecycle={incidentLifecycle} />
     </>
   );
 }
@@ -1688,10 +1760,12 @@ function CustomerReport({
           <Icon name="arrow" size={16} /> Back to internal dashboard
         </button>
         <div>
-          <strong>Customer Report Preview</strong>
-          <span>Customer-safe presentation frame · design demonstration only</span>
+          <strong>Draft customer report — requires CIO review</strong>
+          <span>
+            Internal preview within the full dashboard bundle · not approved or externally delivered
+          </span>
         </div>
-        <Badge tone="blue">Illustrative / Synthetic Data</Badge>
+        <Badge tone="blue">Draft · CIO review required</Badge>
       </header>
       <main className="customer-report">
         <section className="report-header">
@@ -1909,8 +1983,10 @@ function CustomerReport({
             <p>
               This report uses synthetic example data. Potential HNDL exposure does not indicate a
               detected attack or confirmed interception. The proposed contractual deadline has not
-              yet been accepted. Internal-only connections, internal assessments, budgets, and other
-              customer information are excluded.
+              yet been accepted. Internal vulnerability details, component identifiers, remediation
+              records, investigations, organizational risks, internal-only connections, budgets, and
+              management decisions are excluded. All communication must be coordinated through the
+              CIO.
             </p>
           </div>
         </section>
@@ -1929,7 +2005,7 @@ const guideSections = [
     title: "Purpose and product boundaries",
     summary: "What this prototype represents—and what it deliberately does not claim.",
     points: [
-      "An integrated Sprint 1 and Sprint 2 decision-support prototype for reviewing an illustrative migration from classical key exchange to ML-KEM.",
+      "Dashboard V3 integrates the Sprint 1 and Sprint 2 migration foundations with a synthetic Sprint 3 vulnerability and remediation scenario.",
       "All records are fictional, locally stored, and shared across every product view.",
       "The interface does not monitor live traffic, detect attacks, control devices, or perform cryptographic assessment.",
       "No backend, external API, authentication service, or operational network connection is used.",
@@ -1943,8 +2019,9 @@ const guideSections = [
       "Overview provides a fast management summary of status, migration coverage, residual fallback, and data scope.",
       "Connections provides the complete assessed inventory, protocol filtering, connection search, exposure context, and record details.",
       "Migration explains the exact coverage calculation, denominator, protocol comparison, and adoption progress.",
-      "Blockers and Fallback Exceptions are internal planning views. Customer Report Preview opens a separate customer-safe presentation without internal navigation.",
-      "Prototype Guide and Design System are supporting resources and are intentionally separated from primary product navigation.",
+      "Vulnerability & Remediation combines advisory applicability, library status, key rotation, verification, and limitations in one internal view.",
+      "Migration Blockers and Migration Exceptions are internal planning views. Customer Report Preview opens a separate customer-safe presentation without internal navigation.",
+      "Guide, System Information, and Process & Evidence are supporting resources separated from primary product navigation.",
     ],
   },
   {
@@ -1969,7 +2046,7 @@ const guideSections = [
       "The standard snapshot is Amber because four classical fallback connections remain.",
       "The status is illustrative and pending Product Owner approval; it is not approved organizational policy.",
       "Green requires adequate valid data and no unresolved signal under the demonstration rules.",
-      "Red is reserved for the explicit critical-concern test scenario. Missing, invalid, empty, or stale evidence produces Unknown or Unable to assess.",
+      "Red applies to critical scenario signals or affected incident components with incomplete remediation. Verified remediation remains Amber while applicability is unresolved.",
       "A high migration percentage cannot conceal residual fallback exposure.",
     ],
   },
@@ -2005,10 +2082,11 @@ const guideSections = [
     points: [
       "Standard: 8 of 12 ML-KEM, 66.7% coverage, four classical fallback records, and Amber executive status.",
       "Empty dataset: no records, unavailable coverage, Unknown status, and an empty inventory.",
-      "All ML-KEM: 12 of 12, 100% coverage, no fallback, and the illustrative Green state.",
+      "All ML-KEM: 12 of 12 and 100% migration adoption. Incident assurance remains separate and may still require assessment.",
       "All classical: 0 of 12, 0% coverage, and 12 fallback records.",
       "Stale and Invalid states withhold a justified executive conclusion. Critical concern demonstrates the illustrative Red state.",
       "The selector exists only for prototype demonstration; it is not a live configuration control.",
+      "The independent incident lifecycle moves through baseline, reported, partial, verified-with-residual-risk, and incomplete-evidence states.",
     ],
   },
   {
@@ -2019,8 +2097,8 @@ const guideSections = [
       "From Overview, Inspect exposure opens Connections with the classical fallback filter selected and exactly four standard records.",
       "From Migration, Inspect classical fallback connections opens the same filtered inventory.",
       "Within Connections, protocol tabs and Clear filters move between 12, 8, and 4-record views.",
-      "Changing the scenario updates all three product destinations from the same underlying scenario records.",
-      "Blockers links to Fallback Exceptions, while the internal sidebar opens a distinct Customer Report Preview frame.",
+      "Changing either scenario control updates all relevant views from shared connection and incident records.",
+      "Overview links to the combined Vulnerability & Remediation view, while the sidebar opens a distinct Customer Report Preview frame.",
     ],
   },
   {
@@ -2036,12 +2114,13 @@ const guideSections = [
   },
   {
     number: "10",
-    title: "Sprint 2 boundaries and handoff",
+    title: "Dashboard V3 boundaries and handoff",
     summary: "What should not be interpreted as implemented functionality.",
     points: [
-      "Downgrade investigation, live response actions, budget analytics, Top 3 organizational risks, notifications, and network-zone heatmaps remain out of scope.",
+      "Incident alerts and downgrade investigation states are simulated. Live response actions, notifications, automatic scanning, and network-zone controls remain out of scope.",
       "The 31 December 2027 date is a proposed contract amendment, simulated exception statuses are not approvals, and 2028 replacement timing is not a claim that migration is impossible.",
-      "The Design System page documents shared tokens and reusable component states.",
+      "System Information documents technical boundaries, shared interface foundations, and synthetic-data assumptions.",
+      "Process & Evidence contains fill-in templates only; it does not prove meetings, approvals, Jira maintenance, reports, or submission occurred.",
       "Implementation ownership can be divided by product view while preserving src/data.ts and shared UI conventions as common dependencies.",
     ],
   },
@@ -2064,11 +2143,11 @@ function PrototypeGuide() {
       <PageIntro
         eyebrow="Prototype documentation"
         title="Prototype Guide"
-        description="A detailed reference for understanding, demonstrating, validating, and handing off the integrated Sprint 1 and Sprint 2 prototype."
+        description="A reference for understanding and demonstrating Dashboard V3 while preserving the Sprint 1 and Sprint 2 foundations."
       />
       <section className="guide-hero">
         <div>
-          <Badge tone="blue">Sprint 1 + Sprint 2 reference</Badge>
+          <Badge tone="blue">Dashboard V3 reference</Badge>
           <h2>Start here before the demonstration</h2>
           <p>
             This guide explains the prototype’s data, calculations, status behavior, interactions,
@@ -2078,7 +2157,7 @@ function PrototypeGuide() {
         </div>
         <div className="guide-facts">
           <span>
-            <strong>6</strong> product views
+            <strong>8</strong> product views
           </span>
           <span>
             <strong>7</strong> test scenarios
@@ -2151,6 +2230,7 @@ function PrototypeGuide() {
           </div>
         </div>
       </section>
+      <Sprint3GuideAddendum />
     </>
   );
 }
@@ -2159,9 +2239,9 @@ function DesignSystem() {
   return (
     <>
       <PageIntro
-        eyebrow="Internal handoff"
-        title="Design System"
-        description="Reusable foundations and states shared by the three independently owned stakeholder views."
+        eyebrow="Internal technical reference"
+        title="System Information"
+        description="Application boundaries, shared interface foundations, synthetic-data assumptions, and operating limitations."
       />
       <section className="system-grid">
         <article className="panel token-card">
@@ -2242,6 +2322,48 @@ function DesignSystem() {
           </div>
         </article>
       </section>
+      <section className="panel s3-panel sprint3-addendum">
+        <span className="eyebrow">Version 3 system information</span>
+        <h2>Application boundary and operating assumptions</h2>
+        <div className="guide-addendum-grid">
+          <div>
+            <strong>Actual application</strong>
+            <p>
+              React and TypeScript frontend with synthetic records. No application-level ML-KEM
+              dependency, operation, or managed key was identified in inspected files.
+            </p>
+          </div>
+          <div>
+            <strong>Pending environment verification</strong>
+            <p>
+              Hosting, TLS configuration, cryptographic providers, and any actual key-rotation
+              requirement remain unverified.
+            </p>
+          </div>
+          <div>
+            <strong>Scenario data</strong>
+            <p>
+              Incident dataset v{INCIDENT_DATASET_VERSION} is fictional decision-support data. It
+              does not represent a finding in this application’s dependencies.
+            </p>
+          </div>
+          <div>
+            <strong>Confidentiality boundary</strong>
+            <p>
+              This is an internal course demonstration. Visual separation is not production access
+              control; an external customer artifact remains blocked pending a separately sanitized
+              build.
+            </p>
+          </div>
+          <div>
+            <strong>Assessment dates</strong>
+            <p>
+              Connection snapshot: 14 June 2025. Synthetic incident lifecycle: November 2026.
+              Repository dependency review: 30 November 2026.
+            </p>
+          </div>
+        </div>
+      </section>
     </>
   );
 }
@@ -2249,6 +2371,7 @@ function DesignSystem() {
 export default function App() {
   const [page, setPage] = useState<Page>("overview");
   const [scenario, setScenario] = useState<ScenarioId>("standard");
+  const [incidentLifecycle, setIncidentLifecycle] = useState<IncidentLifecycle>("baseline");
   const [mobileNav, setMobileNav] = useState(false);
   const [pendingFilter, setPendingFilter] = useState<ProtocolFilter | null>(null);
   const records = recordsForScenario(scenario);
@@ -2278,11 +2401,18 @@ export default function App() {
           page={page}
           scenario={scenario}
           setScenario={setScenario}
+          incidentLifecycle={incidentLifecycle}
+          setIncidentLifecycle={setIncidentLifecycle}
           onMenu={() => setMobileNav(true)}
         />
         <main className="page-content">
           {page === "overview" && (
-            <Overview records={records} scenario={scenario} onNavigate={navigate} />
+            <Overview
+              records={records}
+              scenario={scenario}
+              incidentLifecycle={incidentLifecycle}
+              onNavigate={navigate}
+            />
           )}
           {page === "connections" && (
             <Connections
@@ -2293,7 +2423,23 @@ export default function App() {
             />
           )}
           {page === "migration" && (
-            <Migration records={records} scenario={scenario} onNavigate={navigate} />
+            <Migration
+              records={records}
+              scenario={scenario}
+              incidentLifecycle={incidentLifecycle}
+              onNavigate={navigate}
+            />
+          )}
+          {page === "vulnerability" && (
+            <VulnerabilityRemediation
+              records={records}
+              scenario={scenario}
+              lifecycle={incidentLifecycle}
+              onLifecycleChange={setIncidentLifecycle}
+            />
+          )}
+          {page === "alerts" && (
+            <SecurityAlerts records={records} scenario={scenario} lifecycle={incidentLifecycle} />
           )}
           {page === "blockers" && (
             <MigrationBlockers records={records} scenario={scenario} onNavigate={navigate} />
@@ -2305,7 +2451,7 @@ export default function App() {
           {page === "system" && <DesignSystem />}
         </main>
         <footer className="app-footer">
-          <span>PQC Security Monitoring Dashboard · Sprint 2 educational prototype</span>
+          <span>PQC Security Monitoring Dashboard V3 · Internal course demonstration</span>
           <span>Synthetic data · Not a live monitoring platform</span>
         </footer>
       </div>
