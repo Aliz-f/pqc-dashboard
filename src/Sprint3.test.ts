@@ -12,5 +12,9 @@ describe("explicit status badge mapping", () => {
     expect(toneForStatus("Affected")).toBe("red");
     expect(toneForStatus("Awaiting evidence")).toBe("amber");
     expect(toneForStatus("Passed")).toBe("green");
+    expect(toneForStatus("Required — pending")).toBe("amber");
+    expect(toneForStatus("Completed — verified")).toBe("green");
+    expect(toneForStatus("Unaffected by this advisory")).toBe("green");
+    expect(toneForStatus("Investigating")).toBe("amber");
   });
 });

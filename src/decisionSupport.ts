@@ -92,26 +92,33 @@ export function deriveExecutiveRisks(
       ),
   );
   if (incident.relevantMlKem > 0 && knownAffected) {
-    const incidentAssessed = incident.assurance !== "Not assessed";
+    const incidentAssessed = knownAffected.originalApplicability === "Affected";
     const remediationComplete =
       knownAffected.patchStatus === "Applied" &&
       knownAffected.rotationStatus === "Completed" &&
       knownAffected.verificationStatus === "Passed";
-    const action = remediationComplete
-      ? "Obtain SIM-02 vendor SBOM evidence, assess other unknown connections, retain SIM-01 remediation evidence, and continue advisory monitoring."
-      : knownAffected.patchStatus !== "Applied"
-        ? "Plan the required library update, confirm service continuity and prerequisites, then plan scoped key rotation and verification."
-        : knownAffected.rotationStatus !== "Completed"
-          ? "Complete required scoped key rotation and obtain independent verification; the library update is already applied."
-          : knownAffected.verificationStatus === "Failed"
-            ? "Correct the verification failure and reassess remediation evidence."
-            : "Obtain independent verification evidence; patching and key rotation are already complete.";
+    const action =
+      knownAffected.originalApplicability === "Unknown"
+        ? "Establish applicability using library versions, build conditions, and vendor evidence before deciding whether remediation is required."
+        : knownAffected.originalApplicability === "Unaffected"
+          ? "Retain assessment evidence and continue advisory monitoring."
+          : remediationComplete
+            ? "Obtain SIM-02 vendor SBOM evidence, assess other unknown connections, retain SIM-01 remediation evidence, and continue advisory monitoring."
+            : knownAffected.patchStatus !== "Applied"
+              ? "Plan the required library update, confirm service continuity and prerequisites, then plan scoped key rotation and verification."
+              : knownAffected.rotationStatus !== "Completed"
+                ? "Complete required scoped key rotation and obtain independent verification; the library update is already applied."
+                : knownAffected.verificationStatus === "Failed"
+                  ? "Correct the verification failure and reassess remediation evidence."
+                  : "Obtain independent verification evidence; patching and key rotation are already complete.";
     risks.push({
       id: "R-01",
       title:
-        incident.assurance === "Green"
-          ? "Historical implementation exposure requires retention"
-          : "Implementation vulnerability and possible historical key exposure",
+        knownAffected.originalApplicability === "Unknown"
+          ? "Implementation applicability requires assessment"
+          : remediationComplete
+            ? "Residual applicability and historical exposure"
+            : "Implementation vulnerability and possible historical key exposure",
       category: "Confidentiality exposure",
       impact: 3,
       urgency: incident.assurance === "Red" ? 3 : incident.assurance === "Amber" ? 2 : 1,
@@ -123,8 +130,7 @@ export function deriveExecutiveRisks(
       scope: `${incident.potentiallyAffectedConnections} known affected and ${incident.furtherAssessmentConnections} unknown relevant ML-KEM connection(s)`,
       evidence: knownAffected.evidenceReference,
       owner: knownAffected.owner,
-      mitigationOptions:
-        "Patch when required, rotate scoped keys, verify independently, and obtain vendor evidence.",
+      mitigationOptions: action,
       dependencies: knownAffected.dependencies,
       remediationEffort: "Not provided",
     });
@@ -250,14 +256,31 @@ export function deriveSecurityAlerts(
     );
   const alerts: SecurityAlert[] = [];
 
+  if (!scopeAvailable) {
+    return [
+      {
+        id: "ALT-00",
+        title: "Current assessment unavailable",
+        severity: "Unknown",
+        area: "Selected connection dataset",
+        reason: "Empty, stale, or invalid connection data cannot establish current incident or migration conditions.",
+        canResolve: false,
+        resolutionRequirement: "Restore and validate a current connection assessment.",
+        defaultState: "New",
+      },
+    ];
+  }
+
   if (metrics.relevantMlKem > 0) {
     alerts.push({
       id: "ALT-01",
       title:
         lifecycle === "baseline"
           ? "Implementation vulnerability assessment unavailable"
-          : "Critical implementation vulnerability reported",
-      severity: metrics.assurance === "Red" ? "Critical" : "High",
+          : affectedResolved
+            ? "Known component remediation verified"
+            : "Critical implementation vulnerability reported",
+      severity: affectedResolved ? "Informational" : metrics.assurance === "Red" ? "Critical" : "High",
       area: "Core Telemetry & Dashboard API Gateway",
       reason: affectedResolved
         ? "Known affected remediation verified; historical exposure remains"
@@ -324,13 +347,14 @@ export function deriveSecurityAlerts(
   const currentById = new Map(records.map((record) => [record.id, record]));
   const eventScopeAvailable = scopeAvailable && scenario !== "stale";
   const cn007 = currentById.get("CN-007");
-  if (cn007 && eventScopeAvailable) {
+  if (cn007 && eventScopeAvailable && lifecycle !== "baseline") {
     alerts.push({
       id: "DWN-01",
-      title: "Unexpected protocol change",
+      title: "Historical unexpected protocol change",
       severity: "High",
       area: "CN-007",
-      reason: "Synthetic downgrade with unknown cause; suspicious, not a confirmed attack",
+      reason: "Separate synthetic event: ML-KEM changed to classical on 19 November; not a current snapshot observation or a confirmed attack.",
+      historical: true,
       canResolve: false,
       resolutionRequirement:
         "Unknown cause requires recorded investigation evidence; acknowledgment alone cannot resolve it.",
@@ -338,7 +362,7 @@ export function deriveSecurityAlerts(
       event: {
         connectionId: "CN-007",
         previousProtocol: "ML-KEM",
-        currentProtocol: cn007.protocol,
+        currentProtocol: "Classical",
         eventTime: "19 November 2026 · synthetic",
         classification: "Unexpected",
         reason: "Unknown",
@@ -352,7 +376,8 @@ export function deriveSecurityAlerts(
       title: "Expected documented fallback",
       severity: "Medium",
       area: "CN-003",
-      reason: "Legacy dependency is documented; not automatically malicious",
+      reason: "Legacy dependency is documented in the historical snapshot; not a downgrade attack.",
+      historical: true,
       canResolve: false,
       resolutionRequirement: "Confirm the documented exception remains valid.",
       defaultState: "New",
@@ -425,10 +450,11 @@ export function deriveMilestones(
   const unresolved = relevantComponents.filter(
     (component) => component.originalApplicability === "Unknown",
   );
+  const incidentMetrics = calculateIncidentMetrics(components, records, lifecycle, scopeAvailable);
   const overallAssessmentStatus: MilestoneStatus =
     !hasRelevantScope || lifecycle === "baseline"
       ? "Unknown"
-      : unresolved.length > 0
+      : unresolved.length > 0 || incidentMetrics.furtherAssessmentConnections > 0
         ? "Awaiting evidence"
         : "Completed";
   const knownAssessmentStatus: MilestoneStatus =
@@ -449,10 +475,12 @@ export function deriveMilestones(
             : "In progress";
   const remainingClassical =
     scopeAvailable && records.some((record) => record.protocol === "Classical");
-  const replacementConflict = records.some(
-    (record) =>
-      record.protocol === "Classical" && record.expectedReplacementAvailability === "2028",
-  );
+  const replacementConflict =
+    scopeAvailable &&
+    records.some(
+      (record) =>
+        record.protocol === "Classical" && record.expectedReplacementAvailability === "2028",
+    );
 
   return [
     {
@@ -462,9 +490,11 @@ export function deriveMilestones(
       dependency: "Complete dependency inventory and vendor evidence",
       status: overallAssessmentStatus,
       nextAction:
-        unresolved.length > 0
-          ? "Obtain evidence for unresolved components"
-          : "Retain the completed assessment evidence",
+        !hasRelevantScope || lifecycle === "baseline"
+          ? "Establish a current relevant applicability assessment"
+          : incidentMetrics.furtherAssessmentConnections > 0 || unresolved.length > 0
+            ? "Obtain evidence for unresolved components and unassessed connections"
+            : "Retain the completed assessment evidence",
     },
     {
       name: "SIM-01 known-component assessment",
@@ -546,10 +576,12 @@ export function deriveMilestones(
       owner: "Migration Project Manager",
       date: "Expected availability: 2028",
       dependency: "Vendor certification",
-      status: replacementConflict ? "At risk" : "Not applicable",
-      nextAction: replacementConflict
-        ? "Escalate the 2027/2028 schedule conflict"
-        : "No current replacement dependency is represented",
+      status: !scopeAvailable ? "Unknown" : replacementConflict ? "At risk" : "Not applicable",
+      nextAction: !scopeAvailable
+        ? "Restore a current valid connection assessment"
+        : replacementConflict
+          ? "Review the documented replacement dependency and escalate customer conflicts"
+          : "No current replacement dependency is represented",
     },
   ];
 }

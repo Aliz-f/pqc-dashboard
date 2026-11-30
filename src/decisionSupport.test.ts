@@ -78,6 +78,24 @@ describe("executive risk ranking", () => {
     expect(ids).not.toContain("R-04");
   });
 
+  it("requires applicability assessment before recommending remediation", () => {
+    for (const lifecycle of ["baseline", "incomplete"] as const) {
+      const risk = deriveExecutiveRisks(standardConnections, lifecycle, "standard").find(
+        (item) => item.id === "R-01",
+      )!;
+      expect(risk.action).toContain("Establish applicability");
+      expect(scoreRisk(risk)).toBeNull();
+    }
+  });
+
+  it("does not recommend completed patching or rotation after verified remediation", () => {
+    const risk = deriveExecutiveRisks(standardConnections, "verified", "standard").find(
+      (item) => item.id === "R-01",
+    )!;
+    expect(risk.action).toContain("vendor SBOM");
+    expect(risk.action).not.toContain("Complete required scoped key rotation");
+  });
+
   it("returns an unscored evidence risk for invalid data", () => {
     const risks = deriveExecutiveRisks(standardConnections, "reported", "invalid");
     expect(risks).toHaveLength(1);
@@ -130,7 +148,12 @@ describe("milestones, alerts, and work classification", () => {
 
   it("shows downgrade alerts only when their current connection record is in scope", () => {
     const alerts = deriveSecurityAlerts(recordsForScenario("all-mlkem"), "reported", "all-mlkem");
-    expect(alerts.map((alert) => alert.id)).toContain("DWN-01");
+    const event = alerts.find((alert) => alert.id === "DWN-01");
+    expect(event).toMatchObject({
+      historical: true,
+      canResolve: false,
+      event: { previousProtocol: "ML-KEM", currentProtocol: "Classical" },
+    });
     expect(alerts.map((alert) => alert.id)).not.toContain("DWN-02");
     const stale = deriveSecurityAlerts(standardConnections, "reported", "stale");
     expect(stale.map((alert) => alert.id)).not.toContain("DWN-01");
@@ -158,8 +181,25 @@ describe("milestones, alerts, and work classification", () => {
     for (const scenario of scenarios) {
       for (const lifecycle of lifecycles) {
         const records = recordsForScenario(scenario);
-        expect(() => deriveSecurityAlerts(records, lifecycle, scenario)).not.toThrow();
-        expect(deriveMilestones(records, lifecycle, scenario)).toHaveLength(8);
+        const alerts = deriveSecurityAlerts(records, lifecycle, scenario);
+        const milestones = deriveMilestones(records, lifecycle, scenario);
+        expect(milestones).toHaveLength(8);
+        if (scenario === "empty" || scenario === "stale" || scenario === "invalid") {
+          expect(alerts.map((alert) => alert.id)).toEqual(["ALT-00"]);
+          expect(milestones.find((item) => item.name === "Remaining PQC migration")?.status).toBe(
+            "Unknown",
+          );
+          expect(milestones.find((item) => item.name.includes("hardware replacement"))?.status).toBe(
+            "Unknown",
+          );
+        }
+        if (scenario === "all-classical") {
+          expect(alerts.some((alert) => alert.id === "ALT-01")).toBe(false);
+          expect(milestones[0].status).toBe("Unknown");
+        }
+        if (scenario === "all-mlkem" && lifecycle !== "baseline") {
+          expect(milestones[0].status).toBe("Awaiting evidence");
+        }
       }
     }
   });

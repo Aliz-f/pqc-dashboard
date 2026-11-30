@@ -832,8 +832,18 @@ function TrafficExposure({ records, scenario }: { records: Connection[]; scenari
         <div className="calculation-note">
           <span>Annotated calculation</span>
           <code>
-            C-04 (25 + 10 GB) + C-05 (15 + 10 GB)
-            <b>= 60 GB</b>
+            {unavailable
+              ? "Calculation unavailable"
+              : customerRecords
+                  .filter((record) => record.protocol === "Classical")
+                  .map((record) => {
+                    const volumes = classicalVolumeRows
+                      .filter((row) => row.connectionId === record.id)
+                      .map((row) => row.transferredVolume);
+                    return `${record.customerRef ?? record.id} (${volumes.join(" + ")} GB)`;
+                  })
+                  .join(" + ") || "No classical-associated customer traffic"}
+            {!unavailable && <b> = {traffic.classicalVolume} GB</b>}
           </code>
           <p>
             Personal and operational records are summed once each. Connections remain uniquely
@@ -1862,7 +1872,9 @@ function CustomerReport({
             <span>Customer connection scope</span>
             <strong>{unavailable ? "—" : metrics.total}</strong>
             <p>
-              {metrics.mlkem} ML-KEM · {metrics.classical} classical
+              {unavailable
+                ? "Connection assessment unavailable"
+                : `${metrics.mlkem} ML-KEM · ${metrics.classical} classical`}
             </p>
             <small>Internal-only records excluded</small>
           </article>
@@ -2381,8 +2393,9 @@ function DesignSystem() {
             <strong>Confidentiality boundary</strong>
             <p>
               This is an internal course demonstration. Visual separation is not production access
-              control; an external customer artifact remains blocked pending a separately sanitized
-              build.
+              control. A separate standard-scenario customer report can be generated with
+              pnpm build:customer-report; inspect it and obtain CIO approval before external release.
+              The full internal dashboard and public source are not confidential.
             </p>
           </div>
           <div>

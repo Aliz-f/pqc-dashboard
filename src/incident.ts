@@ -157,6 +157,7 @@ export function componentsForLifecycle(lifecycle: IncidentLifecycle): IncidentCo
       ...record,
       originalApplicability: "Unknown",
       currentAssessment: "Not assessed",
+      potentialKeyExposure: "Unknown",
       patchStatus: "Unknown",
       rotationStatus: "Unknown",
       verificationStatus: "Insufficient evidence",
@@ -205,6 +206,7 @@ export function componentsForLifecycle(lifecycle: IncidentLifecycle): IncidentCo
       ...record,
       originalApplicability: "Unknown",
       currentAssessment: "Insufficient evidence",
+      potentialKeyExposure: "Unknown",
       installedVersion:
         record.id === "SIM-02" ? "Version unverified — SBOM pending" : "Version unverified",
       targetVersion: "Unknown",

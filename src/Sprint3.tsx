@@ -52,15 +52,22 @@ const statusTone: Record<string, Tone> = {
   Applied: "green",
   Green: "green",
   "Remediation verified": "green",
-  "Completed—verified": "green",
+  "Completed — verified": "green",
+  "Vulnerable to this advisory": "red",
+  "Advisory addressed — remediation pending": "amber",
+  "Unknown — assessment required": "amber",
+  "Unaffected by this advisory": "green",
+  "Required — pending": "amber",
+  "Not started": "amber",
   "Not assessed": "neutral",
   "Not applicable": "neutral",
   New: "neutral",
   Acknowledged: "neutral",
-  Investigating: "neutral",
-  Resolved: "neutral",
-  High: "neutral",
-  Medium: "neutral",
+  Investigating: "amber",
+  Resolved: "green",
+  High: "amber",
+  Medium: "amber",
+  Informational: "neutral",
 };
 export const toneForStatus = (value: string): Tone => statusTone[value] ?? "neutral";
 const Status = ({ children }: { children: string }) => (
@@ -267,11 +274,13 @@ export function VulnerabilityRemediation({
     (affected.patchStatus === "Applied" ? 1 : 0) +
     (affected.rotationStatus === "Completed" ? 1 : 0) +
     (affected.verificationStatus === "Passed" ? 1 : 0);
-  const progress = !sim01RelevantNow
-    ? "Not applicable to current scope"
-    : lifecycle === "baseline" || lifecycle === "incomplete"
-      ? "Not assessed"
-      : `${completedSteps} of 3 required stages complete`;
+  const progress = !scopeAvailable
+    ? "Current progress unavailable"
+    : !sim01RelevantNow
+      ? "Not applicable to current scope"
+      : lifecycle === "baseline" || lifecycle === "incomplete"
+        ? "Not assessed"
+        : `${completedSteps} of 3 required stages complete`;
   const nextLifecycle: IncidentLifecycle =
     lifecycle === "reported" ? "partial" : lifecycle === "partial" ? "verified" : "reported";
   const nextLifecycleLabel =
@@ -757,7 +766,8 @@ export function SecurityAlerts({
                 <p>{alert.reason}</p>
                 {alert.event && (
                   <small>
-                    Event evidence: {alert.event.previousProtocol} → {alert.event.currentProtocol} ·{" "}
+                    {alert.historical ? "Historical simulated event" : "Event evidence"}:{" "}
+                    {alert.event.previousProtocol} → {alert.event.currentProtocol} ·{" "}
                     {alert.event.eventTime} · {alert.event.classification} · cause:{" "}
                     {alert.event.reason}
                   </small>
@@ -900,6 +910,10 @@ export function ExecutiveIncident({
                   <details>
                     <summary>Risk model details</summary>
                     <small>
+                      Business impact: {risk.impact} · Urgency: {risk.urgency} · Likelihood:{" "}
+                      {risk.likelihood} · Score: {risk.score}/27
+                    </small>
+                    <small>
                       Scope: {risk.scope} · Evidence: {risk.evidence} · Owner: {risk.owner} ·
                       Mitigation: {risk.mitigationOptions} · Dependencies: {risk.dependencies} ·
                       Effort: {risk.remediationEffort}
@@ -913,7 +927,20 @@ export function ExecutiveIncident({
           {unscored.length > 0 && (
             <div className="assessment-required">
               <strong>Assessment required</strong>
-              <span>{unscored.map((risk) => `${risk.title} — ${risk.action}`).join("; ")}</span>
+              <span>
+                {unscored
+                  .map(
+                    (risk) =>
+                      `${risk.title} — missing: ${[
+                        risk.impact === undefined && "impact",
+                        risk.urgency === undefined && "urgency",
+                        risk.likelihood === undefined && "likelihood",
+                      ]
+                        .filter(Boolean)
+                        .join(", ")}. ${risk.action}`,
+                  )
+                  .join("; ")}
+              </span>
             </div>
           )}
           <p className="muted-note">

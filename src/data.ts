@@ -405,6 +405,6 @@ export function calculateTrafficMetrics(
     missingVolumeConnections,
     validRecordCount: validVolumeRows.length,
     byClass,
-    knownConnectionIds: new Set(included.map((record) => record.connectionId)),
+    knownConnectionIds: new Set(validVolumeRows.map((record) => record.connectionId)),
   };
 }
